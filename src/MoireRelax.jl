@@ -5,6 +5,7 @@ module MoireRelax
 
 using LinearAlgebra, StaticArrays, Printf, Polyester, FFTW, Optim
 using NLSolversBase: OnceDifferentiable, only_fg!
+import LineSearches
 using PrecompileTools: @compile_workload
 
 export Optim # scripts can call Optim.converged(res), Optim.minimizer(res), …
@@ -16,7 +17,7 @@ export AbstractWorkspace, Workspace, WorkspaceC3, make_bvecs, multiplicity, grid
 export to_grid!, from_grid!, stacking_energy!
 export coupling_laplacian, chain_laplacian, coupling_modes, damping!, damped_step!, precond, transform!
 export MixerDIIS, mix!, get_error
-export relax_moire, elastic_energy, minimize_lbfgs, check_gradient
+export relax_moire, elastic_energy, minimize_lbfgs, LBFGSResult, check_gradient
 export supercell_wavevectors, transfer_modes, moire_periodic, supercell_fraction, field_synthesizer
 export scalar_to_grid!, grid_to_points, cell_coordinates, rigid_disregistry
 
@@ -173,10 +174,40 @@ twist_angle(M) = 2asind((M[2, 1] - M[1, 2]) / 4)
 
 ### Stacking potential
 
+"""
+    sincos2pi(s) -> (sin(2πs), cos(2πs))
+
+Both at once and without branches for `Float64`, so that loops over grid points that call it are vectorized: `s` is
+reduced exactly to ``f \\in [-1/8, 1/8]`` and a quadrant, and the sine and cosine of ``2\\pi f`` are the kernels of
+openlibm (`k_sin.c`, `k_cos.c`, from FreeBSD's msun), within 2 ulp of the exact values (tests). Other number types use
+`sincos(2π * s)`.
+"""
+@inline function sincos2pi(s::Float64)
+    r = s - round(s)                                        # [-1/2, 1/2], exact
+    q = round(4r)                                           # quadrant -2, …, 2, exact
+    x = 6.283185307179586 * muladd(-0.25, q, r)             # 2π f, f = r - q/4 ∈ [-1/8, 1/8] exact
+    z = x * x
+    sp = x + z * x * (-1.66666666666666324348e-01 + z * (8.33333333332248946124e-03 + z * (-1.98412698298579493134e-04 +
+         z * (2.75573137070700676789e-06 + z * (-2.50507602534068634195e-08 + z * 1.58969099521155010221e-10)))))
+    rc = z * (4.16666666666666019037e-02 + z * (-1.38888888888741095749e-03 + z * (2.48015872894767294178e-05 +
+         z * (-2.75573143513906633035e-07 + z * (2.08757232129817482790e-09 + z * -1.13596475577881948265e-11)))))
+    hz = 0.5 * z
+    w = 1.0 - hz
+    cp = w + (((1.0 - w) - hz) + z * rc)                    # cos(x) as k_cos.c
+    n = ifelse(q < 0.0, q + 4.0, q)                         # quadrant 0, 1, 2, 3: (sin, cos) = (sp, cp), (cp, -sp), …
+    swap = (n == 1.0) | (n == 3.0)
+    sv, cv = ifelse(swap, cp, sp), ifelse(swap, sp, cp)
+    return ifelse(n >= 2.0, -sv, sv), ifelse((n == 1.0) | (n == 2.0), -cv, cv)
+end
+sincos2pi(s::Real) = sincos(2π * s)
+
+# b1/2π, b2/2π: b_i⋅ϕ = 2π s_i with s the coordinates of ϕ = s1 a1 + s2 a2 (hexagonal lattice)
+const b1_2π, b2_2π = SA[0.0, 2 / sqrt(3)], SA[-1.0, -1 / sqrt(3)]
+
 # the sines and cosines of the first three stars at ϕ, with x1 = b1⋅ϕ, x2 = b2⋅ϕ (shared by all series at the same ϕ)
 @inline function harmonics(ϕ)
-    sa, ca = sincos(dot(b1, ϕ))                             # sincos(x1)
-    sb, cb = sincos(dot(b2, ϕ))                             # sincos(x2)
+    sa, ca = sincos2pi(dot(b1_2π, ϕ))                       # sincos(x1)
+    sb, cb = sincos2pi(dot(b2_2π, ϕ))                       # sincos(x2)
     sab, cab = sa * cb + ca * sb, ca * cb - sa * sb         # sincos(x1 + x2)
     s2a, c2a = 2sa * ca, ca^2 - sa^2                        # sincos(2x1)
     s2b, c2b = 2sb * cb, cb^2 - sb^2                        # sincos(2x2)

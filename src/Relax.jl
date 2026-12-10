@@ -110,19 +110,195 @@ end
 """
     minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 10, kwargs...)
 
-LBFGS (Optim) on `fg!(F, G, x)` (Optim's `only_fg!` convention) in variables `x` scaled such that the Hessian is ≈ 1,
-from `x0`. The gradient tolerance is `rtol` times the size of the solution, estimated from the first evaluation as
+LBFGS on `fg!(F, G, x)` (Optim's `only_fg!` convention) in variables `x` scaled such that the Hessian is ≈ 1, from
+`x0`. The gradient tolerance is `rtol` times the size of the solution, estimated from the first evaluation as
 ``x_0 - \\partial E/\\partial x(x_0)`` (a Newton step for a unit Hessian), or `atol` if given; `m` is the history.
-Further keywords go to `Optim.Options` (e.g. `show_trace = true`). Returns Optim's result.
+The iterations are those of `Optim.LBFGS(; m)` with its defaults (HagerZhang's line search of LineSearches), run by a
+lean loop of this package (`LBFGSResult`, on which Optim's accessors `Optim.minimizer`, `Optim.minimum`,
+`Optim.iterations`, `Optim.f_calls`, `Optim.converged`, `Optim.g_converged` work). Further keywords go to
+`Optim.Options` (e.g. `show_trace = true`), and then Optim itself runs LBFGS and returns its result.
 """
 function minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 10, kwargs...)
     G0 = similar(x0)
     F0 = fg!(0.0, G0, x0)
     g_tol = something(atol, rtol * max(maximum(abs, x0 .- G0), eps()))
+    isempty(kwargs) && return lbfgs_hz(fg!, x0, F0, G0; g_tol, m, max_iter)
     fresh = Ref(true) # the first call of optimize, at x0, is answered from F0, G0
     fg0!(F, G, x) = fresh[] && (fresh[] = false; x == x0) ? (G === nothing || copyto!(G, G0); F0) : fg!(F, G, x)
     d = OnceDifferentiable(only_fg!(fg0!), x0, 0.0)
     return optimize(d, x0, LBFGS(; m), Optim.Options(; g_tol, iterations = max_iter, kwargs...))
+end
+
+"""
+    LBFGSResult
+
+The result of `minimize_lbfgs`: the fields `minimizer`, `minimum`, `iterations`, `f_calls` (evaluations, the first one
+included), `g_converged` (max |∂E/∂x| ≤ the gradient tolerance), `x_converged`, `f_converged` (no change of x or of E
+in the last step, as Optim), `g_residual` (max |∂E/∂x|) and `ls_success` (false if the line search failed); Optim's
+accessors (`Optim.minimizer(res)`, …, `Optim.converged(res)`: any of the three criteria) work on it.
+"""
+struct LBFGSResult
+    minimizer::Vector{Float64}
+    minimum::Float64
+    iterations::Int
+    f_calls::Int
+    x_converged::Bool
+    f_converged::Bool
+    g_converged::Bool
+    g_residual::Float64
+    ls_success::Bool
+end
+Optim.minimizer(r::LBFGSResult) = r.minimizer
+Optim.minimum(r::LBFGSResult) = r.minimum
+Optim.iterations(r::LBFGSResult) = r.iterations
+Optim.f_calls(r::LBFGSResult) = r.f_calls
+Optim.g_calls(r::LBFGSResult) = r.f_calls
+Optim.converged(r::LBFGSResult) = r.x_converged || r.f_converged || r.g_converged
+Optim.g_converged(r::LBFGSResult) = r.g_converged
+Optim.x_converged(r::LBFGSResult) = r.x_converged
+Optim.f_converged(r::LBFGSResult) = r.f_converged
+Base.show(io::IO, r::LBFGSResult) =
+    print(io, "LBFGSResult: E = $(r.minimum) after $(r.iterations) iterations ($(r.f_calls) evaluations); ",
+          r.g_converged ? "converged" : "not converged", ", max |∇E| = $(r.g_residual)")
+
+# the line x + a s of an LBFGS iteration, for the line search: each evaluation of fg! at xn = muladd(a, s, x) (as
+# LineSearches computes it) is kept with its step `a`, so that the accepted step is not evaluated again
+mutable struct LBFGSLine{F}
+    fg!::F
+    x::Vector{Float64}
+    s::Vector{Float64}
+    xn::Vector{Float64}
+    gn::Vector{Float64}
+    a::Float64              # step of the last evaluation with the gradient (NaN: none on this line)
+    fn::Float64             # value of the last evaluation
+    nf::Int                 # evaluations so far, the one at x0 included
+end
+function evaluate!(L::LBFGSLine, a, gradient::Bool)
+    L.xn .= muladd.(a, L.s, L.x)
+    L.fn = Float64(L.fg!(0.0, gradient ? L.gn : nothing, L.xn))
+    L.a = gradient ? a : NaN
+    L.nf += 1
+    return L.fn
+end
+(L::LBFGSLine)(a) = evaluate!(L, a, false)                                          # the value along the line
+line_slope(L::LBFGSLine, a) = (evaluate!(L, a, true); real(dot(L.gn, L.s)))          # its derivative
+line_value_slope(L::LBFGSLine, a) = (evaluate!(L, a, true); (L.fn, real(dot(L.gn, L.s))))
+
+# LBFGS as Optim.LBFGS(; m) with its defaults: the two-loop recursion with the scaled initial inverse Hessian (Nocedal
+# & Wright 7.20), HagerZhang's line search from the step 1 (LineSearches), the restart along -∇E when the direction is
+# not a descent or the line search fails (once), the history dropped when sᵀy = 0, and Optim's stopping rules
+# (max |∇E| ≤ g_tol; no change of x; no change of E in two steps); the same iterates, without Optim's copies and checks
+# of every vector (reference, Solvers). F0, G0: the value and gradient at x0
+function lbfgs_hz(fg!::F, x0, F0, G0; g_tol, m, max_iter) where {F}
+    x, g, f = Vector{Float64}(x0), Vector{Float64}(G0), Float64(F0)
+    s = similar(x)                                                  # search direction
+    S, Y = [fill(NaN, length(x)) for _ in 1:m], [fill(NaN, length(x)) for _ in 1:m]   # steps and gradient changes
+    ρ, α = fill(NaN, m), fill(NaN, m)
+    L = LBFGSLine(fg!, x, s, similar(x), similar(x), NaN, NaN, 1)
+    ls = LineSearches.HagerZhang()
+    gres = maximum(abs, g)
+    g_conv, x_conv, f_conv = gres <= g_tol, false, false
+    stopped = !isfinite(f) || !isfinite(gres)
+    k, iteration, counter_f, ls_success = 0, 0, 0, true             # k: Optim's pseudo_iteration
+    while !(g_conv || x_conv || counter_f > 1) && !stopped && iteration < max_iter
+        iteration += 1
+        k += 1
+        twoloop!(s, g, ρ, S, Y, m, k, α)
+        dϕ0 = real(dot(g, s))
+        if dϕ0 >= 0                                                 # not a descent direction: restart
+            k = 1
+            s .= .-g
+            dϕ0 = real(dot(g, s))
+        end
+        L.x, L.a = x, NaN
+        a, ok = line_search(ls, L, f, dϕ0)
+        if !ok                                                      # failed: restart along -∇E, once
+            k = 1
+            s .= .-g
+            dϕ0 = real(dot(g, s))
+            L.a = NaN
+            a, ok = line_search(ls, L, f, dϕ0)
+        end
+        ok || (ls_success = false; break)
+        if a != L.a                     # the accepted step is not the last evaluation with the gradient: its point
+            xa = muladd.(a, s, x)
+            if !(xa == L.xn && !isnan(L.a))
+                L.xn .= xa
+                L.fn = Float64(fg!(0.0, L.gn, L.xn))
+                L.nf += 1
+            end
+        end
+        # the step and the change of the gradient into the history slot of this iteration (unused after a reset), and
+        # in the same pass the largest step and gradient component (NaN or Inf if any is: then stop, as Optim)
+        xn, gn, fn = L.xn, L.gn, L.fn
+        i = mod1(k, m)
+        Δx, gres = step_history!(S[i], Y[i], xn, x, gn, g)
+        if !(isfinite(fn) && isfinite(gres) && isfinite(Δx))
+            @warn "Terminated early: trial iterate had non-finite values."   # as Optim
+            ls_success = false
+            break
+        end
+        r = 1 / real(dot(S[i], Y[i]))
+        isinf(r) ? (k = 0) : (ρ[i] = r)
+        fp = f
+        x, L.xn = xn, x                                             # swap the buffers: the old x is free now
+        g, L.gn = gn, g
+        f = fn
+        x_conv = Δx <= 0
+        f_conv = abs(f - fp) <= 0
+        g_conv = gres <= g_tol
+        counter_f = f_conv ? counter_f + 1 : 0
+    end
+    return LBFGSResult(x, f, iteration, L.nf, x_conv, f_conv, g_conv, gres, ls_success)
+end
+
+# HagerZhang along L from the step 1 (Optim's InitialStatic); false if it fails or returns a step that is not positive
+function line_search(ls, L::LBFGSLine, ϕ0, dϕ0)
+    a = try
+        first(ls(L, a -> line_slope(L, a), a -> line_value_slope(L, a), 1.0, ϕ0, dϕ0))
+    catch err
+        err isa LineSearches.LineSearchException || rethrow()
+        return 0.0, false
+    end
+    return a, a > 0
+end
+
+# Sᵢ = xn - x, Yᵢ = gn - g, and max |Sᵢ|, max |gn| (NaN if any element is), in one pass
+function step_history!(Si, Yi, xn, x, gn, g)
+    Δx, gres = 0.0, 0.0
+    @inbounds @simd ivdep for j in eachindex(Si, Yi, xn, x, gn, g)
+        Si[j] = xn[j] - x[j]
+        Yi[j] = gn[j] - g[j]
+        Δx = max(Δx, abs(Si[j]))
+        gres = max(gres, abs(gn[j]))
+    end
+    return Δx, gres
+end
+
+# the LBFGS direction s = -H g from the history: Optim's twoloop! with scaleinvH0 = true and no preconditioner, the
+# same arithmetic in s itself (no second buffer)
+function twoloop!(s, g, ρ, S, Y, m, k, α)
+    lower, upper = k - m, k - 1
+    copyto!(s, g)
+    for index in upper:-1:lower
+        index < 1 && continue
+        i = mod1(index, m)
+        α[i] = ρ[i] * real(dot(S[i], s))
+        s .-= α[i] .* Y[i]
+    end
+    if k > 1
+        i = mod1(upper, m)
+        γ = real(dot(S[i], Y[i])) / sum(abs2, Y[i])
+        s .*= γ
+    end
+    for index in lower:upper
+        index < 1 && continue
+        i = mod1(index, m)
+        β = ρ[i] * real(dot(Y[i], s))
+        s .+= S[i] .* (α[i] - β)
+    end
+    rmul!(s, -1.0)
+    return s
 end
 
 ### DIIS

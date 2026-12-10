@@ -350,6 +350,68 @@ end
     end
 end
 
+@testset "fast kernels: sincos2pi, chunked grid loops, LBFGS" begin
+    # sincos2pi (the harmonics of the D3 series) within 2 ulp of sin(2πs), cos(2πs) in BigFloat, exact at the quadrants
+    # (where the BigFloat values of the zeros are ~1e-77, not 0)
+    ulps(v, b) = abs(v - b) < 1e-60 ? 0.0 : Float64(abs(v - b) / eps(Float64(abs(b))))
+    worst = setprecision(BigFloat, 256) do
+        maximum(vcat([0.0, 0.125, 0.25, 0.5, 0.75, -0.25, 1e-300, 3.0, 2.0^40 + 0.25, -7.5], 200rand(5000) .- 100)) do s
+            S, C = MoireRelax.sincos2pi(s)
+            max(ulps(S, sin(2big(π) * big(s))), ulps(C, cos(2big(π) * big(s))))
+        end
+    end
+    @test worst <= 2
+    @test MoireRelax.sincos2pi(0.25) == (1.0, -0.0) && MoireRelax.sincos2pi(-0.5) == (-0.0, -1.0)
+    @test all(MoireRelax.sincos2pi(1 // 3) .≈ sincos(2π / 3))                   # other numbers: Base's sincos
+    # the chunks of the grid loops partition the points, with at most CHUNK points each
+    for n in (1, 2, 63, 64, 65, 100, 511, 512, 513, 1681, 6561, 14641)
+        nc = MoireRelax.nchunks(n)
+        rs = [MoireRelax.chunk(c, nc, n) for c in 1:nc]
+        @test reduce(vcat, collect.(rs)) == 1:n && maximum(length, rs) <= MoireRelax.CHUNK
+    end
+    # the grid loops on grids of several chunks: the energy as a plain loop over the points
+    for ws in (Workspace(12, 1; flags), WorkspaceC3(12, 1; flags), Workspace(12, 2; flags), WorkspaceC3(12, 2; flags))
+        @test length(ws.ϕ0) > MoireRelax.CHUNK
+        nf, N2 = ws.nf, length(ws.ϕ0)
+        moire = MoireGeometry(moire_matrix(1.5), ws)
+        f1(ϕ0, w) = VdV_fast(ϕ0 + w, P...)
+        function f2(ϕ0, w1, w2)
+            (v1, d1), (v2, d2) = VdV_fast(ϕ0 + w1, P...), VdV_fast(ϕ0 - w2, P...)
+            return v1 + v2, d1, -d2
+        end
+        f = nf == 1 ? f1 : f2
+        u = 0.1randn(ComplexF64, size(ws.bvecs, 2), 2nf)
+        D = to_grid!(ws, u, moire)
+        Eplain = sum(first(f(ws.ϕ0[p], (SA[real(D[p+(i-1)*N2]), imag(D[p+(i-1)*N2])] for i in 1:nf)...)) for p in 1:N2)
+        @test stacking_energy!(f, nothing, u, moire, ws) ≈ Eplain / N2 rtol = 1e-12
+        dVdu = similar(u)
+        stacking_energy!(f, dVdu, u, moire, ws)
+        du = 1e-5randn(ComplexF64, size(u))
+        @test 2multiplicity(ws) * real(sum(conj(dVdu) .* du)) ≈
+              stacking_energy!(f, nothing, u + du, moire, ws) - stacking_energy!(f, nothing, u - du, moire, ws) atol = 1e-12
+    end
+    # minimize_lbfgs runs the iterations of Optim's LBFGS (Optim itself runs them when given a keyword of Optim.Options)
+    ws = Workspace(10, 1; flags)
+    moire = MoireGeometry(moire_matrix(1.0), ws)
+    n = size(ws.bvecs, 2)
+    S, = precond(K1, fill(stiffness(Vg, ws), 1, 1), moire.L, moire)
+    fg! = MoireRelax.LBFGSObjective(bilayer_potential(moire, ws), zeros(ComplexF64, n, 2), zeros(ComplexF64, n, 2),
+                                    zeros(ComplexF64, n, 2), S, K1, moire.L, 1)
+    x0 = randn(4n) / 10
+    x0c = copy(x0)
+    r, ro = minimize_lbfgs(fg!, x0; rtol = 1e-10), minimize_lbfgs(fg!, x0; rtol = 1e-10, show_trace = false)
+    @test r isa LBFGSResult && !(ro isa LBFGSResult)
+    @test Optim.g_converged(r) && Optim.converged(r) && r.ls_success
+    @test abs(Optim.iterations(r) - Optim.iterations(ro)) <= 1
+    @test Optim.minimum(r) ≈ Optim.minimum(ro) rtol = 1e-12
+    @test Optim.minimizer(r) ≈ Optim.minimizer(ro) rtol = 1e-8
+    @test Optim.f_calls(r) >= Optim.iterations(r) + 1 && Optim.g_calls(r) == Optim.f_calls(r)
+    @test occursin("converged", sprint(show, r))
+    r0 = minimize_lbfgs(fg!, Optim.minimizer(r); rtol = 1e-6)                    # at the minimum: no iteration
+    @test Optim.iterations(r0) == 0 && Optim.g_converged(r0) && Optim.f_calls(r0) == 1
+    @test x0 == x0c                                                             # x0 is not overwritten
+end
+
 @testset "code quality (Aqua)" begin
     Aqua.test_all(MoireRelax)
 end
