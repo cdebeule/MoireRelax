@@ -50,5 +50,5 @@ function precompile_workload()
 end
 
 # runs only while the package is precompiled, and caches all the code compiled meanwhile, also that of other packages
-# reached by runtime dispatch (Optim's internals)
+# reached by runtime dispatch (the solvers, called through invokelatest, and LineSearches' line search)
 @compile_workload precompile_workload()

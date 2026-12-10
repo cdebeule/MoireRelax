@@ -40,7 +40,8 @@ const ω3 = (complex(1.0), cis(2π / 3), cis(4π / 3))
 
 The modes of `N_shell` shells of the lattice, one of each pair ±g, and an N × N real-space grid of the moiré cell for
 `nf` displacement fields, with the FFT plans between them (`to_grid!`, `from_grid!`); no symmetry is assumed. Without
-`N`, the grid is the smallest FFT-friendly size ≥ pad (2N_shell + 1); pad = 1.5 to 2 reduces aliasing at small angles.
+`N`, the grid is the smallest FFT-friendly size ≥ pad (2N_shell + 1): pad = 1 is enough when the shells resolve the
+domain walls, and a larger pad reduces the aliasing of the forces when they do not (reference, Workspaces).
 With a supercell `S` (columns: the supercell vectors in units of the moiré lattice vectors), the modes within `N_shell`
 shells of the moiré reciprocal lattice, by shell, and an N1 × N2 grid of the supercell (reference, Supercells).
 `flags` and `fft_threads` go to the FFT plans. The fields `lattice`, `nf`, `S`, `bvecs` (the reciprocal coordinates
@@ -176,7 +177,8 @@ overwrites). For the dilation and the rotation of a field with the amplitudes `u
 """
 function scalar_to_grid!(ws::AbstractWorkspace, c::AbstractVector, moire::MoireGeometry)
     (; W, D, pB) = ws
-    length(c) == length(moire.g) || throw(DimensionMismatch("one coefficient per mode: got $(length(c)) for $(length(moire.g)) modes"))
+    length(c) == length(moire.g) ||
+        throw(DimensionMismatch("one coefficient per mode: got $(length(c)) for $(length(moire.g)) modes"))
     for m in eachindex(c), r in 1:multiplicity(ws)
         kp, km = kpos(ws, r, m)
         W[kp, 1], W[km, 1] = c[m], conj(c[m])
@@ -253,12 +255,18 @@ function stacking_energy!(f::F, dVdu, u, moire, ws::AbstractWorkspace) where {F}
     return E / length(ws.ϕ0)
 end
 
+# The grid loops run over nchunks(n) chunks of consecutive points (or C3 orbits), shared out between the threads; each
+# is a @simd ivdep loop, which the compiler vectorizes when the local energy has no branches (reference, Stacking energy)
+const CHUNK = 512                                       # the most points of a chunk
+nchunks(n) = max(cld(n, CHUNK), min(Threads.nthreads(), cld(n, 64)))   # also one per thread, while chunks have ≥ 64
+chunk(c, nc, n) = (l = cld(n, nc); (c - 1) * l + 1:min(c * l, n))      # the points of chunk c of nc
+
 # every grid point p (linear index), with the field i at D[p + (i - 1) N²]
 function _stacking_energy!(f::F, D, ws::Workspace, nf::Val) where {F}
     N2, ϕ0 = length(ws.ϕ0), ws.ϕ0
-    E = 0.0
-    @batch reduction = ((+, E),) for p in 1:N2
-        E += point_energy!(f, D, ϕ0, p, N2, nf)
+    E, nc = 0.0, nchunks(N2)
+    @batch reduction = ((+, E),) for c in 1:nc
+        E += point_chunk!(f, D, ϕ0, chunk(c, nc, N2), N2, nf)
     end
     return E
 end
@@ -266,42 +274,34 @@ end
 # one point of each C3 orbit, and the forces on the other points as rotated copies
 function _stacking_energy!(f::F, D, ws::WorkspaceC3, nf::Val) where {F}
     N2, ϕ0, orb = length(ws.ϕ0), ws.ϕ0, ws.orb
+    no = size(orb, 2)
+    E, nc = 0.0, nchunks(no)
+    @batch reduction = ((+, E),) for c in 1:nc
+        E += orbit_chunk!(f, D, ϕ0, orb, chunk(c, nc, no), N2, nf)
+    end
+    return E
+end
+
+# ivdep: an iteration reads and writes the fields only at its own point p (D[p + (i - 1) N²], p ≤ N²)
+@inline function point_chunk!(f::F, D, ϕ0, r, N2, nf) where {F}
     E = 0.0
-    @batch reduction = ((+, E),) for k in axes(orb, 2)
+    @inbounds @simd ivdep for p in r
+        E += point_energy!(f, D, ϕ0, p, N2, nf)
+    end
+    return E
+end
+
+# ivdep: the orbits are disjoint, so the points one iteration reads and writes are touched by no other
+@inline function orbit_chunk!(f::F, D, ϕ0, orb, r, N2, nf) where {F}
+    E = 0.0
+    @inbounds @simd ivdep for k in r
         E += orbit_energy!(f, D, ϕ0, orb, k, N2, nf)
     end
     return E
 end
 
-# one field: the two loops above with their bodies written out, 5 to 15% faster with threads than with point_energy!
-# and orbit_energy!, which are faster for two fields (tests with two threads)
-function _stacking_energy!(f::F, D, ws::Workspace, nf::Val{1}) where {F}
-    N2, ϕ0 = length(ws.ϕ0), ws.ϕ0
-    E = 0.0
-    @batch reduction = ((+, E),) for p in 1:N2
-        v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
-        D[p] = z[1]
-        E += v
-    end
-    return E
-end
-
-function _stacking_energy!(f::F, D, ws::WorkspaceC3, nf::Val{1}) where {F}
-    N2, ϕ0, orb = length(ws.ϕ0), ws.ϕ0, ws.orb
-    E = 0.0
-    @batch reduction = ((+, E),) for k in axes(orb, 2)
-        p = orb[1, k]
-        v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
-        for r in 3:-1:1                                 # r = 1 last, for a C3-invariant point
-            D[orb[r, k]] = ω3[r] * z[1]
-        end
-        E += (orb[2, k] == p ? 1 : 3) * v               # a C3-invariant point is an orbit of its own
-    end
-    return E
-end
-
-# V at the grid point p, with its forces written back at p
-@inline function point_energy!(f::F, D, ϕ0, p, N2, nf) where {F}
+# V at the grid point p, with its forces written back at p (in bounds in the chunk loops)
+Base.@propagate_inbounds function point_energy!(f::F, D, ϕ0, p, N2, nf) where {F}
     v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
     for i in eachindex(z)
         D[p + (i - 1) * N2] = z[i]
@@ -310,13 +310,13 @@ end
 end
 
 # V of the C3 orbit k, from its first point p, with the rotated forces written on all its points
-@inline function orbit_energy!(f::F, D, ϕ0, orb, k, N2, nf) where {F}
+Base.@propagate_inbounds function orbit_energy!(f::F, D, ϕ0, orb, k, N2, nf) where {F}
     p = orb[1, k]
     v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
     for r in 3:-1:1, i in eachindex(z)                  # r = 1 last, for a C3-invariant point
         D[orb[r, k] + (i - 1) * N2] = ω3[r] * z[i]
     end
-    return (orb[2, k] == p ? 1 : 3) * v                 # a C3-invariant point is an orbit of its own
+    return ifelse(orb[2, k] == p, 1, 3) * v             # a C3-invariant point is an orbit of its own
 end
 
 # f at the grid point p, with the fields u_f as 2-vectors -> (V, the forces ∂V/∂u_f as complex numbers). @inbounds

@@ -65,12 +65,12 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 | `src/Workspaces.jl` | `Workspace` (also for supercells) and `WorkspaceC3`: the modes, the real-space grid of the cell and the FFTs between them (`to_grid!`, `from_grid!`, `scalar_to_grid!`); C3 orbits (`grid_orbits`); the stacking energy on the grid (`stacking_energy!`); interpolation of grid fields to points (`grid_to_points`) |
 | `src/Harmonic.jl` | the harmonic model of the interlayer coupling: coupling matrices (`coupling_laplacian`, `chain_laplacian`), DIIS damping (`damping!`, `damped_step!`), LBFGS change of variables (`precond`, `transform!`) |
 | `src/DIIS.jl` | DIIS (Pulay) mixing: `MixerDIIS`, `mix!`, `get_error` |
-| `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `minimize_lbfgs`, `check_gradient` |
+| `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `minimize_lbfgs` (and its result `LBFGSResult`), `check_gradient` |
 | `src/Precompile.jl` | the workload run while the package is precompiled |
 | `Project.toml` | name, identifier (UUID) and dependencies of the package |
 | `examples/bilayer.jl`, `examples/bilayer_sweep.jl`, `examples/trilayer.jl` | a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; an alternating-twist trilayer relaxed layer by layer; `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
 | `docs/reference.md` | this document |
-| `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
+| `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian, `sincos2pi` against BigFloat, the chunked grid loops against a plain loop, the LBFGS of `minimize_lbfgs` against Optim's), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
 
 ## Conventions
 
@@ -133,7 +133,10 @@ $c_3 = \operatorname{Re} V_3$, $p_1 = \operatorname{Im} V_1$, $p_3 = \operatorna
 
 - `VdV_fast(ϕ, c1, c2, c3, p1, p3)`: $V$ and its gradient at $\phi$; pass the coefficients as a static vector `P`
   (`VdV_fast(ϕ, P...)`). It is `series(harmonics(ϕ), c...)`: `harmonics` gives the sines and cosines of the three
-  stars once, which several series at the same $\phi$ can share (internal functions)
+  stars once, which several series at the same $\phi$ can share (internal functions). The two that are computed,
+  $\sin$ and $\cos$ of $b_i \cdot \phi = 2\pi s_i$ with $s$ the cell coordinates of $\phi$, come from
+  `sincos2pi(s)`, which reduces $s$ exactly and has no branches (within 2 ulp of the exact values), so that a grid loop
+  that calls `VdV_fast` is vectorized; the other harmonics follow by the addition theorems
 - `hessian(Vg, ϕ)`: the Hessian of $V$ at $\phi$, analytic, $-\sum_G 2\operatorname{Re}(V_G e^{iG\cdot\phi})\,GG^\mathsf{T}$
   over the three stars (a step `h` of finite differences is accepted and ignored)
 - `curvature(Vg, ϕ)`: the interface stiffness $k = \operatorname{tr}(\nabla \nabla V)/2$ (meV/cell/$a^2$), the mean
@@ -156,17 +159,23 @@ holds the modes of `N_shell` shells of the lattice and an $N \times N$ grid for 
 $\ge \mathrm{pad} (2 N_\mathrm{shell} + 1)$: `pad = 1` is the minimal grid. It is enough when the shells resolve the
 domain walls, $N_\mathrm{shell}\,\theta \gtrsim 4$ ($\theta$ in degrees): for twisted bilayer graphene from 1° to 0.02°,
 the energies then agree with those of 2.5 times as many shells on a doubled grid to $2 \times 10^{-7}$ meV/cell, and
-`pad = 1.5` does not bring them closer. A larger `pad` reduces the aliasing of the nonlinear forces onto the
-modes, which can help when the walls are not resolved. `WorkspaceC3` takes the same arguments. `flags = FFTW.MEASURE` (the default) lets FFTW choose its algorithm by timing, so two runs can differ at
-the level of $10^{-16}$; `flags = FFTW.ESTIMATE` makes them reproducible, at the same speed within noise. Scripts use
-the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid disregistry $s_1 a_1 + s_2 a_2$ on the grid)
-and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`, `ws.D`), which every `to_grid!`, `from_grid!` and
-`stacking_energy!` overwrites: use one workspace per concurrent relaxation, and read `ws.D` right after `to_grid!`.
-The arguments are checked (`N_shell` and `nf` at least 1, a grid large enough for the modes, a supercell only without
-symmetry), with an `ArgumentError` otherwise.
+`pad = 1.5` does not bring them closer. A larger `pad` reduces the aliasing of the nonlinear forces onto the modes,
+which can help when the walls are not resolved. `WorkspaceC3` takes the same arguments, except `S`.
+`flags = FFTW.MEASURE` (the default) lets FFTW choose its algorithm by timing, so two runs can differ at the level of
+$10^{-16}$; `flags = FFTW.ESTIMATE` makes them reproducible, at the same speed within noise. `fft_threads > 1` made the
+evaluations slower, not faster, on a machine with two cores (FFTW's threads compete with those of the grid loops):
+measure before using it. Scripts use the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid
+disregistry $s_1 a_1 + s_2 a_2$ on the grid) and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`,
+`ws.D`), which every `to_grid!`, `from_grid!` and `stacking_energy!` overwrites: use one workspace per concurrent
+relaxation, and read `ws.D` right after `to_grid!`. The arguments are checked (`N_shell` and `nf` at least 1, a grid
+large enough for the modes, a supercell only without symmetry), with an `ArgumentError` otherwise.
 
 `to_grid!(ws, u, moire)` returns $u_x + i u_y$ of each field on the grid (the array `ws.D`, $N \times N \times n_f$),
 and `from_grid!(dVdu, ws, moire)` turns the forces in `ws.D` into the gradient per mode.
+
+`make_bvecs(N_shell)` lists the representative b vectors: $(n_1, n_2)$ rotated by $0$, $2\pi/3$, $4\pi/3$; the $6s$
+vectors $\pm g$ of shell $s$ have $\max(|n_1|, |n_2|, |n_1 - n_2|) = s$. The shells come in increasing order, so the
+modes of fewer shells are the first rows of `u`, which is how `relax_moire` starts from a `u0` of fewer shells.
 
 ### Real-space fields
 
@@ -189,10 +198,6 @@ grid of a workspace and can be brought to any points:
 `examples/bilayer.jl` uses these for the stacking energy, the displacement with its direction and the local twist angle
 of a relaxed bilayer.
 
-`make_bvecs(N_shell)` lists the representative b vectors: $(n_1, n_2)$ rotated by $0$, $2\pi/3$, $4\pi/3$; the $6s$
-vectors $\pm g$ of shell $s$ have $\max(|n_1|, |n_2|, |n_1 - n_2|) = s$. The shells come in increasing order, so the
-modes of fewer shells are the first rows of `u`, which is how `relax_moire` starts from a `u0` of fewer shells.
-
 ### C3 symmetry
 
 With C3 symmetry, $u(Rr) = R u(r)$ for the rotation $R$ by $2\pi/3$, so the amplitudes $u_\parallel$, $u_\perp$ at
@@ -205,11 +210,11 @@ C3 symmetry requires $M$ = scaling × rotation (twist and isotropic mismatch), w
 amplitude is shared by the three modes of its star (`multiplicity(ws) = 3`): the elastic energy counts it three times,
 and the derivative of $\langle V \rangle$ with respect to it is 3 times the per-mode gradient from `from_grid!`.
 
-`grid_orbits(lattice, N)` returns the C3 orbits of the $N \times N$ grid: `orb[r, k]` is the linear index of $R^{r-1} p_k$, with
-$p_k$ the first point of orbit $k$ and $R: (i_1, i_2) \mapsto (-i_1 - i_2, i_1) \bmod N$ the rotation by $2\pi/3$ of
-$s_1 a_1 + s_2 a_2$ (`rotation(lattice)`). The points that $R$ leaves fixed (the origin, and $(N/3, N/3)$ and $(2N/3, 2N/3)$ when 3 divides
-$N$) are orbits of one point, whose index appears three times in their column of `orb`. `stacking_energy!` counts them
-once and keeps their unrotated force.
+`grid_orbits(lattice, N)` returns the C3 orbits of the $N \times N$ grid: `orb[r, k]` is the linear index of
+$R^{r-1} p_k$, with $p_k$ the first point of orbit $k$ and $R: (i_1, i_2) \mapsto (-i_1 - i_2, i_1) \bmod N$ the
+rotation by $2\pi/3$ of $s_1 a_1 + s_2 a_2$ (`rotation(lattice)`). The points that $R$ leaves fixed (the origin, and
+$(N/3, N/3)$ and $(2N/3, 2N/3)$ when 3 divides $N$) are orbits of one point, whose index appears three times in their
+column of `orb`. `stacking_energy!` counts them once and keeps their unrotated force.
 
 ### Stacking energy on the grid
 
@@ -228,8 +233,9 @@ $$f(\phi_0, u_1, \dots, u_{n_f}) \to \Big(V,\ \frac{\partial V}{\partial u_1},\ 
 
 with the rigid disregistry $\phi_0$, the fields $u_f$ and the forces $\partial V / \partial u_f$ as 2-vectors
 (`SVector{2}`). `stacking_energy!` does the rest: the FFTs (`to_grid!`, `from_grid!`), the threads (Polyester's
-`@batch`) and, with `WorkspaceC3`, the evaluation on one point per orbit, the rotated forces and the invariant points.
-So one `potential!` serves both workspaces. Two examples:
+`@batch`, over chunks of at most 512 points, at least one per thread while a chunk keeps 64 points, each chunk a
+`@simd ivdep` loop) and, with `WorkspaceC3`, the evaluation on one point per orbit, the rotated forces and the
+invariant points. So one `potential!` serves both workspaces. Two examples:
 
 ```julia
 # bilayer: one field, u = u1 - u2
@@ -249,10 +255,14 @@ function potential!(dVdu, u, moire, ws, P1, P2, δ, n::Integer)
 end
 ```
 
-A layer-by-layer loop over a variable number of fields takes them as `ϕ0, ul...`. The local
-energy is inlined into the grid loop, so it runs as fast as a hand-written loop. The parameters it captures are best
-static vectors, numbers or tuples (a tuple of the stacking vectors was up to 15% faster than a `Vector`). It must not
-write to shared state, since the grid points are shared out between the threads.
+A layer-by-layer loop over a variable number of fields takes them as `ϕ0, ul...`. The local energy is inlined into the
+grid loop, so it runs as fast as a hand-written loop, and when it is straight-line arithmetic (as `VdV_fast`) the
+compiler vectorizes the loop across points: the loop of a bilayer ran twice as fast as with Base's `sincos`. A call
+that is not inlined, or a branch that the compiler cannot turn into a select, keeps the loop scalar, which is correct
+but slower; `ifelse` chooses between two values without a branch. The parameters it captures are best static vectors,
+numbers or tuples (a tuple of the stacking vectors was up to 15% faster than a `Vector`). It must not write to shared
+state, since the grid points are shared out between the threads. The chunks are `chunk(c, nc, n)`, `c = 1, …, nc`,
+with `nc = nchunks(n)` (internal), for other grid loops of the same kind.
 
 ## Supercells
 
@@ -261,15 +271,15 @@ A supercell of the moiré cell lets the relaxation break the moiré translations
 the moiré lattice vectors $L_1 = M^{-1} a_1$, $L_2 = M^{-1} a_2$ (60° apart): $A_j = S_{1j} L_1 + S_{2j} L_2$, and
 $\det S$ is the number of moiré cells. `S = nothing` (the default) is the moiré cell as before.
 
-- Modes: the reciprocal vectors of the supercell are $x_1 g_1 + x_2 g_2$, with $g_i = M^\mathsf{T} b_i$ the moiré
-  reciprocal vectors and $x = S^{-\mathsf{T}} m$ for integers $m$: the moiré reciprocal vectors ($x$ integer) and the
-  fractional ones between them. `ws.bvecs` holds $x$ (floats), one of each $\pm g$, all those within `N_shell` shells of the moiré reciprocal
-  lattice (the resolution of the moiré cell), ordered by shell (`supercell_wavevectors(lattice, S, N_shell)` returns $m$
-  and $x$).
-- Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size $\ge \mathrm{pad}(2 \max |m_i| + 1)$
-  (`ws.N = (N1, N2)`; one `N` gives $N \times N$). At the grid point $t$ (supercell coordinates), the moiré coordinates are
-  $s = S t$ and the rigid disregistry $\phi_0 = s_1 a_1 + s_2 a_2$; with $g \cdot r = 2\pi\, m \cdot t$, the FFT index of
-  a mode is $m \bmod N$.
+- Modes: the reciprocal vectors of the supercell are $x_1 g_1 + x_2 g_2$, with $g_i$ the moiré reciprocal lattice
+  vectors (the columns of `moire.G`) and $x = S^{-\mathsf{T}} m$ for integers $m$: the moiré reciprocal vectors ($x$
+  integer) and the fractional ones between them. `ws.bvecs` holds $x$ (floats), one of each $\pm g$, all those within
+  `N_shell` shells of the moiré reciprocal lattice (the resolution of the moiré cell), ordered by shell
+  (`supercell_wavevectors(lattice, S, N_shell)` returns $m$ and $x$).
+- Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size
+  $\ge \mathrm{pad}(2 \max |m_i| + 1)$ (`ws.N = (N1, N2)`; one `N` gives $N \times N$). At the grid point $t$
+  (supercell coordinates), the moiré coordinates are $s = S t$ and the rigid disregistry $\phi_0 = s_1 a_1 + s_2 a_2$;
+  with $g \cdot r = 2\pi\, m \cdot t$, the FFT index of a mode is $m \bmod N$.
 - Everything else (`MoireGeometry`, `stacking_energy!`, `relax_moire` with both solvers, the harmonic model) works per
   mode and per grid point, so it takes a supercell workspace as it is. Energies stay per monolayer cell, so they compare
   directly between cells. `WorkspaceC3` is for the moiré cell only.
@@ -426,25 +436,37 @@ and `u0` are checked (`DimensionMismatch`), and `potential!` must return the ene
 
 LBFGS in $u = S x$ (`precond`). Keywords: `rtol = 1e-6` (gradient tolerance, relative to the size of the solution),
 `max_iter = 300`, `m = 10` (history) and `atol = nothing` (absolute gradient tolerance in the variables $x$; if given,
-it replaces `rtol`). `converged` is the gradient criterion (`Optim.g_converged`): Optim also stops when the energy
-stops changing, which then counts as not converged and gives the warning. Further keywords go to `Optim.Options`
-(e.g. `show_trace = true` prints the iterations).
+it replaces `rtol`). `converged` is the gradient criterion (`Optim.g_converged`): the solver also stops, as Optim's,
+when the energy stops changing, which then counts as not converged and gives the warning. Further keywords go to
+`Optim.Options` (e.g. `show_trace = true` prints the iterations), and Optim then runs the solver.
 
 `minimize_lbfgs(fg!, x0; rtol, atol, max_iter, m, kwargs...)` is LBFGS in variables $x$ scaled such that the Hessian
 is $\approx 1$. The gradient tolerance is relative to the size of the solution, estimated by
-$x_0 - \partial E / \partial x (x_0)$ (a Newton step for a unit Hessian); optimize reuses this first evaluation (its
-first call, at $x_0$, is answered from `F0`, `G0`: Optim 1.x evaluates the starting point again otherwise). With
-`atol`, the gradient tolerance is `atol` instead (absolute, in the variables $x$). Further keywords go to
-`Optim.Options` (e.g. `show_trace = true`).
+$x_0 - \partial E / \partial x (x_0)$ (a Newton step for a unit Hessian), whose evaluation the solver reuses. With
+`atol`, the gradient tolerance is `atol` instead (absolute, in the variables $x$).
+
+The iterations are those of Optim's `LBFGS(; m)` with its defaults, run by a loop of this package (`lbfgs_hz` in
+`src/Relax.jl`): the two-loop recursion with the scaled initial inverse Hessian (Nocedal & Wright, eq. 7.20), the line
+search of Hager and Zhang from the step 1 (LineSearches, as Optim), the restart along $-\nabla E$ when the direction
+is not a descent or the line search fails (once), the history dropped when $s^\mathsf{T} y = 0$, and Optim's stopping
+rules (the largest gradient component, no change of $x$, no change of $E$ in two steps). It gives the same iterates
+as Optim 2.3 (identical to the last bit in a comparison on 16 relaxations) at less cost per iteration, since Optim
+copies and compares the vectors several times per evaluation: those relaxations ran 7-23% faster. It returns an
+`LBFGSResult` with the fields `minimizer`, `minimum`, `iterations`, `f_calls` (the evaluation at $x_0$ included),
+`g_converged`, `x_converged`, `f_converged`, `g_residual` and `ls_success`, on which Optim's accessors work
+(`Optim.minimizer(res)`, `Optim.minimum(res)`, `Optim.iterations(res)`, `Optim.f_calls(res)`, `Optim.converged(res)`,
+`Optim.g_converged(res)`). With further keywords for `Optim.Options` (e.g. `show_trace = true`), Optim runs LBFGS and
+returns its own result.
 
 ### DIIS (solver = :diis)
 
 The damped fixed-point update $u \leftarrow u + P (u_\mathrm{next} - u)$ (`damping!`), with
 $u_\mathrm{next} = -\frac{K L^2}{2}$ `dVdu`, by simple mixing first and DIIS after. Keywords: `rtol = 1e-6` and
-`atol = 1e-14` (largest change of $u$ per iteration, relative and absolute), `max_iter_relax = 10`, `rtol_relax = 1e-2`,
-`atol_relax = 1e-14` (switch to DIIS after `max_iter_relax` iterations of simple mixing, or earlier once the change is
-below these), `max_iter = 300` (DIIS iterations after that),
-`β_simplemix = 1`, `restart = 20`, `maxdim = 20`, `show_trace = false` (print the changes per iteration).
+`atol = 1e-14` (largest change of $u$ per iteration, relative and absolute), `max_iter_relax = 10`,
+`rtol_relax = 1e-2`, `atol_relax = 1e-14` (switch to DIIS after `max_iter_relax` iterations of simple mixing, or
+earlier once the change is below these), `max_iter = 300` (DIIS iterations after that), `β_simplemix = 1` (the step of
+simple mixing, also DIIS's fallback), `restart = 20` (DIIS restarts its history every `restart` steps), `maxdim = 20`
+(the most pairs it keeps), `show_trace = false` (print the changes per iteration).
 
 The matrix products of the DIIS mixer run on BLAS threads, so two runs can differ at the level of $10^{-14}$; with
 `OPENBLAS_NUM_THREADS=1` they are reproducible.
@@ -486,15 +508,17 @@ the minimum: there the gradient is $\approx 0$ and the relative error is dominat
 
 ## Precompilation
 
-While the package is precompiled (Installation and usage), the workload in `src/Precompile.jl` runs both solvers on
-both workspaces, with the usual keyword sets, and on a supercell, and the utilities, so that their compiled
-code is cached with the package. A model's `potential!` is still compiled at its first call in each script, and so are
+While the package is precompiled ([Usage](#usage)), the workload in `src/Precompile.jl` runs both solvers on both
+workspaces, with the usual keyword sets, and on a supercell, and the utilities, so that their compiled code is cached
+with the package. A model's `potential!` is still compiled at its first call in each script, and so are
 supercells with more than one field.
 
 - The workload runs in PrecompileTools' `@compile_workload`: only while the package is precompiled (loading it without
   precompilation, e.g. `julia --compiled-modules=no`, does not run it), and it caches all the code compiled meanwhile,
-  also that of other packages reached by runtime dispatch (Optim's internals), which a plain call of the workload does
-  not cache. That takes the first `relax_moire` of a script from 2.5 to 0.9 s.
+  also that of other packages reached by runtime dispatch (LineSearches' line search, inside the solvers), which a
+  plain call of the workload does not cache. That takes the first `relax_moire` of a script from 2.5 to 0.9 s. Optim's
+  own LBFGS, which runs only with keywords for `Optim.Options` (e.g. `show_trace = true`), is compiled at its first
+  use.
 - `relax_moire` calls the solvers through `invokelatest`, a call that inference does not follow, so that only the
   solver in use is compiled.
 - The LBFGS objective `LBFGSObjective` holds the model's `potential!` as a field of type `Any`, so that the solver is
