@@ -40,7 +40,8 @@ const ω3 = (complex(1.0), cis(2π / 3), cis(4π / 3))
 
 The modes of `N_shell` shells of the lattice, one of each pair ±g, and an N × N real-space grid of the moiré cell for
 `nf` displacement fields, with the FFT plans between them (`to_grid!`, `from_grid!`); no symmetry is assumed. Without
-`N`, the grid is the smallest FFT-friendly size ≥ pad (2N_shell + 1); pad = 1.5 to 2 reduces aliasing at small angles.
+`N`, the grid is the smallest FFT-friendly size ≥ pad (2N_shell + 1): pad = 1 is enough when the shells resolve the
+domain walls, and a larger pad reduces the aliasing of the forces when they do not (reference, Workspaces).
 With a supercell `S` (columns: the supercell vectors in units of the moiré lattice vectors), the modes within `N_shell`
 shells of the moiré reciprocal lattice, by shell, and an N1 × N2 grid of the supercell (reference, Supercells).
 `flags` and `fft_threads` go to the FFT plans. The fields `lattice`, `nf`, `S`, `bvecs` (the reciprocal coordinates
@@ -176,7 +177,8 @@ overwrites). For the dilation and the rotation of a field with the amplitudes `u
 """
 function scalar_to_grid!(ws::AbstractWorkspace, c::AbstractVector, moire::MoireGeometry)
     (; W, D, pB) = ws
-    length(c) == length(moire.g) || throw(DimensionMismatch("one coefficient per mode: got $(length(c)) for $(length(moire.g)) modes"))
+    length(c) == length(moire.g) ||
+        throw(DimensionMismatch("one coefficient per mode: got $(length(c)) for $(length(moire.g)) modes"))
     for m in eachindex(c), r in 1:multiplicity(ws)
         kp, km = kpos(ws, r, m)
         W[kp, 1], W[km, 1] = c[m], conj(c[m])

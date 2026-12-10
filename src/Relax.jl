@@ -30,7 +30,8 @@ energy with respect to the fields, used to precondition both solvers. The starti
 come from fewer shells). With `verbose`, each call prints one line with `label`, the solver, the iterations and the
 energies. The result is a named tuple: `u, E_el, E_V, converged = relax_moire(...)` also works.
 
-  - solver = :lbfgs: rtol = 1e-6, atol = nothing, max_iter = 300, m = 10; further keywords go to `Optim.Options`
+  - solver = :lbfgs: rtol = 1e-6, atol = nothing, max_iter = 300, m = 10; further keywords go to `Optim.Options`, and
+    then Optim runs the iterations
   - solver = :diis: rtol = 1e-6, atol = 1e-14, max_iter = 300, max_iter_relax = 10, rtol_relax = 1e-2,
     atol_relax = 1e-14, β_simplemix = 1, restart = 20, maxdim = 20, show_trace = false
 
@@ -81,9 +82,9 @@ Base.@nospecializeinfer function _relax_lbfgs!(u, @nospecialize(potential!), K, 
     return E_el, Optim.minimum(res) - E_el, Optim.g_converged(res), Optim.iterations(res)
 end
 
-cplx(x, n, ncol) = reshape(reinterpret(ComplexF64, x), n, ncol)  # x for Optim: real and imaginary parts
+cplx(x, n, ncol) = reshape(reinterpret(ComplexF64, x), n, ncol)  # the LBFGS variables x as n × ncol complex numbers
 
-# the energy E(x) of _relax_lbfgs! and its gradient G = ∂E/∂x, as fg!(F, G, x) for Optim (only_fg!)
+# the energy E(x) of _relax_lbfgs! and its gradient G = ∂E/∂x, as fg!(F, G, x) (Optim's only_fg! convention)
 struct LBFGSObjective{TU,TS,TK}
     potential!::Any # Any, so that the solver is compiled once for all models (reference, Precompilation)
     u::TU

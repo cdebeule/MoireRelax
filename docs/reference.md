@@ -159,19 +159,23 @@ holds the modes of `N_shell` shells of the lattice and an $N \times N$ grid for 
 $\ge \mathrm{pad} (2 N_\mathrm{shell} + 1)$: `pad = 1` is the minimal grid. It is enough when the shells resolve the
 domain walls, $N_\mathrm{shell}\,\theta \gtrsim 4$ ($\theta$ in degrees): for twisted bilayer graphene from 1° to 0.02°,
 the energies then agree with those of 2.5 times as many shells on a doubled grid to $2 \times 10^{-7}$ meV/cell, and
-`pad = 1.5` does not bring them closer. A larger `pad` reduces the aliasing of the nonlinear forces onto the
-modes, which can help when the walls are not resolved. `WorkspaceC3` takes the same arguments. `flags = FFTW.MEASURE` (the default) lets FFTW choose its algorithm by timing, so two runs can differ at
-the level of $10^{-16}$; `flags = FFTW.ESTIMATE` makes them reproducible, at the same speed within noise.
-`fft_threads > 1` made the evaluations slower, not faster, on a machine with two cores (FFTW's threads compete with
-those of the grid loops): measure before using it. Scripts use
-the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid disregistry $s_1 a_1 + s_2 a_2$ on the grid)
-and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`, `ws.D`), which every `to_grid!`, `from_grid!` and
-`stacking_energy!` overwrites: use one workspace per concurrent relaxation, and read `ws.D` right after `to_grid!`.
-The arguments are checked (`N_shell` and `nf` at least 1, a grid large enough for the modes, a supercell only without
-symmetry), with an `ArgumentError` otherwise.
+`pad = 1.5` does not bring them closer. A larger `pad` reduces the aliasing of the nonlinear forces onto the modes,
+which can help when the walls are not resolved. `WorkspaceC3` takes the same arguments, except `S`.
+`flags = FFTW.MEASURE` (the default) lets FFTW choose its algorithm by timing, so two runs can differ at the level of
+$10^{-16}$; `flags = FFTW.ESTIMATE` makes them reproducible, at the same speed within noise. `fft_threads > 1` made the
+evaluations slower, not faster, on a machine with two cores (FFTW's threads compete with those of the grid loops):
+measure before using it. Scripts use the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid
+disregistry $s_1 a_1 + s_2 a_2$ on the grid) and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`,
+`ws.D`), which every `to_grid!`, `from_grid!` and `stacking_energy!` overwrites: use one workspace per concurrent
+relaxation, and read `ws.D` right after `to_grid!`. The arguments are checked (`N_shell` and `nf` at least 1, a grid
+large enough for the modes, a supercell only without symmetry), with an `ArgumentError` otherwise.
 
 `to_grid!(ws, u, moire)` returns $u_x + i u_y$ of each field on the grid (the array `ws.D`, $N \times N \times n_f$),
 and `from_grid!(dVdu, ws, moire)` turns the forces in `ws.D` into the gradient per mode.
+
+`make_bvecs(N_shell)` lists the representative b vectors: $(n_1, n_2)$ rotated by $0$, $2\pi/3$, $4\pi/3$; the $6s$
+vectors $\pm g$ of shell $s$ have $\max(|n_1|, |n_2|, |n_1 - n_2|) = s$. The shells come in increasing order, so the
+modes of fewer shells are the first rows of `u`, which is how `relax_moire` starts from a `u0` of fewer shells.
 
 ### Real-space fields
 
@@ -194,10 +198,6 @@ grid of a workspace and can be brought to any points:
 `examples/bilayer.jl` uses these for the stacking energy, the displacement with its direction and the local twist angle
 of a relaxed bilayer.
 
-`make_bvecs(N_shell)` lists the representative b vectors: $(n_1, n_2)$ rotated by $0$, $2\pi/3$, $4\pi/3$; the $6s$
-vectors $\pm g$ of shell $s$ have $\max(|n_1|, |n_2|, |n_1 - n_2|) = s$. The shells come in increasing order, so the
-modes of fewer shells are the first rows of `u`, which is how `relax_moire` starts from a `u0` of fewer shells.
-
 ### C3 symmetry
 
 With C3 symmetry, $u(Rr) = R u(r)$ for the rotation $R$ by $2\pi/3$, so the amplitudes $u_\parallel$, $u_\perp$ at
@@ -210,11 +210,11 @@ C3 symmetry requires $M$ = scaling × rotation (twist and isotropic mismatch), w
 amplitude is shared by the three modes of its star (`multiplicity(ws) = 3`): the elastic energy counts it three times,
 and the derivative of $\langle V \rangle$ with respect to it is 3 times the per-mode gradient from `from_grid!`.
 
-`grid_orbits(lattice, N)` returns the C3 orbits of the $N \times N$ grid: `orb[r, k]` is the linear index of $R^{r-1} p_k$, with
-$p_k$ the first point of orbit $k$ and $R: (i_1, i_2) \mapsto (-i_1 - i_2, i_1) \bmod N$ the rotation by $2\pi/3$ of
-$s_1 a_1 + s_2 a_2$ (`rotation(lattice)`). The points that $R$ leaves fixed (the origin, and $(N/3, N/3)$ and $(2N/3, 2N/3)$ when 3 divides
-$N$) are orbits of one point, whose index appears three times in their column of `orb`. `stacking_energy!` counts them
-once and keeps their unrotated force.
+`grid_orbits(lattice, N)` returns the C3 orbits of the $N \times N$ grid: `orb[r, k]` is the linear index of
+$R^{r-1} p_k$, with $p_k$ the first point of orbit $k$ and $R: (i_1, i_2) \mapsto (-i_1 - i_2, i_1) \bmod N$ the
+rotation by $2\pi/3$ of $s_1 a_1 + s_2 a_2$ (`rotation(lattice)`). The points that $R$ leaves fixed (the origin, and
+$(N/3, N/3)$ and $(2N/3, 2N/3)$ when 3 divides $N$) are orbits of one point, whose index appears three times in their
+column of `orb`. `stacking_energy!` counts them once and keeps their unrotated force.
 
 ### Stacking energy on the grid
 
@@ -235,8 +235,7 @@ with the rigid disregistry $\phi_0$, the fields $u_f$ and the forces $\partial V
 (`SVector{2}`). `stacking_energy!` does the rest: the FFTs (`to_grid!`, `from_grid!`), the threads (Polyester's
 `@batch`, over chunks of at most 512 points, at least one per thread while a chunk keeps 64 points, each chunk a
 `@simd ivdep` loop) and, with `WorkspaceC3`, the evaluation on one point per orbit, the rotated forces and the
-invariant points.
-So one `potential!` serves both workspaces. Two examples:
+invariant points. So one `potential!` serves both workspaces. Two examples:
 
 ```julia
 # bilayer: one field, u = u1 - u2
@@ -256,12 +255,14 @@ function potential!(dVdu, u, moire, ws, P1, P2, δ, n::Integer)
 end
 ```
 
-A layer-by-layer loop over a variable number of fields takes them as `ϕ0, ul...`. The local
-energy is inlined into the grid loop, so it runs as fast as a hand-written loop, and when it has no branches (as
-`VdV_fast`) the compiler vectorizes the loop across points: the loop of a bilayer ran twice as fast as with Base's
-`sincos`. A branch (`if`, `? :`, a call that is not inlined) keeps the loop scalar, which is correct but slower. The
-parameters it captures are best static vectors, numbers or tuples (a tuple of the stacking vectors was up to 15% faster
-than a `Vector`). It must not write to shared state, since the grid points are shared out between the threads.
+A layer-by-layer loop over a variable number of fields takes them as `ϕ0, ul...`. The local energy is inlined into the
+grid loop, so it runs as fast as a hand-written loop, and when it is straight-line arithmetic (as `VdV_fast`) the
+compiler vectorizes the loop across points: the loop of a bilayer ran twice as fast as with Base's `sincos`. A call
+that is not inlined, or a branch that the compiler cannot turn into a select, keeps the loop scalar, which is correct
+but slower; `ifelse` chooses between two values without a branch. The parameters it captures are best static vectors,
+numbers or tuples (a tuple of the stacking vectors was up to 15% faster than a `Vector`). It must not write to shared
+state, since the grid points are shared out between the threads. The chunks are `chunk(c, nc, n)`, `c = 1, …, nc`,
+with `nc = nchunks(n)` (internal), for other grid loops of the same kind.
 
 ## Supercells
 
@@ -270,15 +271,15 @@ A supercell of the moiré cell lets the relaxation break the moiré translations
 the moiré lattice vectors $L_1 = M^{-1} a_1$, $L_2 = M^{-1} a_2$ (60° apart): $A_j = S_{1j} L_1 + S_{2j} L_2$, and
 $\det S$ is the number of moiré cells. `S = nothing` (the default) is the moiré cell as before.
 
-- Modes: the reciprocal vectors of the supercell are $x_1 g_1 + x_2 g_2$, with $g_i = M^\mathsf{T} b_i$ the moiré
-  reciprocal vectors and $x = S^{-\mathsf{T}} m$ for integers $m$: the moiré reciprocal vectors ($x$ integer) and the
-  fractional ones between them. `ws.bvecs` holds $x$ (floats), one of each $\pm g$, all those within `N_shell` shells of the moiré reciprocal
-  lattice (the resolution of the moiré cell), ordered by shell (`supercell_wavevectors(lattice, S, N_shell)` returns $m$
-  and $x$).
-- Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size $\ge \mathrm{pad}(2 \max |m_i| + 1)$
-  (`ws.N = (N1, N2)`; one `N` gives $N \times N$). At the grid point $t$ (supercell coordinates), the moiré coordinates are
-  $s = S t$ and the rigid disregistry $\phi_0 = s_1 a_1 + s_2 a_2$; with $g \cdot r = 2\pi\, m \cdot t$, the FFT index of
-  a mode is $m \bmod N$.
+- Modes: the reciprocal vectors of the supercell are $x_1 g_1 + x_2 g_2$, with $g_i$ the moiré reciprocal lattice
+  vectors (the columns of `moire.G`) and $x = S^{-\mathsf{T}} m$ for integers $m$: the moiré reciprocal vectors ($x$
+  integer) and the fractional ones between them. `ws.bvecs` holds $x$ (floats), one of each $\pm g$, all those within
+  `N_shell` shells of the moiré reciprocal lattice (the resolution of the moiré cell), ordered by shell
+  (`supercell_wavevectors(lattice, S, N_shell)` returns $m$ and $x$).
+- Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size
+  $\ge \mathrm{pad}(2 \max |m_i| + 1)$ (`ws.N = (N1, N2)`; one `N` gives $N \times N$). At the grid point $t$
+  (supercell coordinates), the moiré coordinates are $s = S t$ and the rigid disregistry $\phi_0 = s_1 a_1 + s_2 a_2$;
+  with $g \cdot r = 2\pi\, m \cdot t$, the FFT index of a mode is $m \bmod N$.
 - Everything else (`MoireGeometry`, `stacking_energy!`, `relax_moire` with both solvers, the harmonic model) works per
   mode and per grid point, so it takes a supercell workspace as it is. Energies stay per monolayer cell, so they compare
   directly between cells. `WorkspaceC3` is for the moiré cell only.
@@ -461,10 +462,11 @@ returns its own result.
 
 The damped fixed-point update $u \leftarrow u + P (u_\mathrm{next} - u)$ (`damping!`), with
 $u_\mathrm{next} = -\frac{K L^2}{2}$ `dVdu`, by simple mixing first and DIIS after. Keywords: `rtol = 1e-6` and
-`atol = 1e-14` (largest change of $u$ per iteration, relative and absolute), `max_iter_relax = 10`, `rtol_relax = 1e-2`,
-`atol_relax = 1e-14` (switch to DIIS after `max_iter_relax` iterations of simple mixing, or earlier once the change is
-below these), `max_iter = 300` (DIIS iterations after that),
-`β_simplemix = 1`, `restart = 20`, `maxdim = 20`, `show_trace = false` (print the changes per iteration).
+`atol = 1e-14` (largest change of $u$ per iteration, relative and absolute), `max_iter_relax = 10`,
+`rtol_relax = 1e-2`, `atol_relax = 1e-14` (switch to DIIS after `max_iter_relax` iterations of simple mixing, or
+earlier once the change is below these), `max_iter = 300` (DIIS iterations after that), `β_simplemix = 1` (the step of
+simple mixing, also DIIS's fallback), `restart = 20` (DIIS restarts its history every `restart` steps), `maxdim = 20`
+(the most pairs it keeps), `show_trace = false` (print the changes per iteration).
 
 The matrix products of the DIIS mixer run on BLAS threads, so two runs can differ at the level of $10^{-14}$; with
 `OPENBLAS_NUM_THREADS=1` they are reproducible.
@@ -506,9 +508,9 @@ the minimum: there the gradient is $\approx 0$ and the relative error is dominat
 
 ## Precompilation
 
-While the package is precompiled (Installation and usage), the workload in `src/Precompile.jl` runs both solvers on
-both workspaces, with the usual keyword sets, and on a supercell, and the utilities, so that their compiled
-code is cached with the package. A model's `potential!` is still compiled at its first call in each script, and so are
+While the package is precompiled ([Usage](#usage)), the workload in `src/Precompile.jl` runs both solvers on both
+workspaces, with the usual keyword sets, and on a supercell, and the utilities, so that their compiled code is cached
+with the package. A model's `potential!` is still compiled at its first call in each script, and so are
 supercells with more than one field.
 
 - The workload runs in PrecompileTools' `@compile_workload`: only while the package is precompiled (loading it without

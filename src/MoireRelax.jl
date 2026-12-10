@@ -310,9 +310,11 @@ function minimum_stacking(V, ϕ0::AbstractArray = cell_grid(60); tol = 1e-12)
 end
 
 """
-    stiffness(V, ws = cell_grid(60))
+    stiffness(V, ws)
+    stiffness(V, ϕ0 = cell_grid(60))
 
-The interface stiffness `curvature(V, ϕ)` at the lowest stacking `minimum_stacking(V, ws)` of the potential `V`.
+The interface stiffness `curvature(V, ϕ)` at the lowest stacking of the potential `V`, `minimum_stacking(V, ws)` or
+`minimum_stacking(V, ϕ0)`.
 """
 stiffness(V, ws = cell_grid(60)) = curvature(V, minimum_stacking(V, ws))
 
