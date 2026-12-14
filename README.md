@@ -18,9 +18,10 @@ fast Fourier transforms (FFT) between the two, and the total energy is minimized
 method is described in Refs. [1] and [2].
 
 - [`docs/reference.md`](docs/reference.md) documents the conventions, the method and every function.
-- [`examples/`](examples) has complete scripts for twisted bilayers and an alternating-twist trilayer
-  ([Example](#example)). The package computes the displacement fields and evaluates them at any points; plotting is
-  left to the user, and the bilayer examples show how to do it with CairoMakie.
+- [`examples/`](examples) has complete scripts for twisted bilayers ([Example](#example)) and trilayers, among them a
+  twisted trilayer in a perpendicular electric field, with its polarization and the sliding of its outer layers. The
+  package computes the displacement fields and evaluates them at any points; plotting is left to the user, and the
+  bilayer examples show how to do it with CairoMakie.
 
 ## Installation
 

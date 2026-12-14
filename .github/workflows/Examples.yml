@@ -30,6 +30,8 @@ jobs:
         run: julia -t auto --project=examples examples/bilayer_sweep.jl
       - name: trilayer.jl
         run: julia -t auto --project=examples examples/trilayer.jl
+      - name: trilayer_field.jl
+        run: julia -t auto --project=examples examples/trilayer_field.jl
       - uses: actions/upload-artifact@v4
         with:
           name: output

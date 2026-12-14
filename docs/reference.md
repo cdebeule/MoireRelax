@@ -68,7 +68,7 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 | `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `minimize_lbfgs`, `check_gradient` |
 | `src/Precompile.jl` | the workload run while the package is precompiled |
 | `Project.toml` | name, identifier (UUID) and dependencies of the package |
-| `examples/bilayer.jl`, `examples/bilayer_sweep.jl`, `examples/trilayer.jl` | a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; an alternating-twist trilayer relaxed layer by layer; `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
+| `examples/bilayer.jl`, `examples/bilayer_sweep.jl`, `examples/trilayer.jl`, `examples/trilayer_field.jl` | a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; an alternating-twist trilayer relaxed layer by layer; a twisted trilayer (θ, −nθ) in a perpendicular field, with its polarization and the sliding of the outer layers (`examples/README.md`); `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
 | `docs/reference.md` | this document |
 | `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
 
@@ -235,9 +235,10 @@ So one `potential!` serves both workspaces. Two examples:
 # bilayer: one field, u = u1 - u2
 potential!(dVdu, u, moire, ws, P) = stacking_energy!((ϕ0, w) -> VdV_fast(ϕ0 + w, P...), dVdu, u, moire, ws)
 
-# trilayer of identical layers: the twist θ between the layers 1 and 2 (ϕ0) and -nθ between 2 and 3 (n = 1: the
-# alternating twist, n = -1: the helical one), the next-nearest interface (1, 3) with its own potential P2, a fixed
-# shift δ of the outer layers, and two fields, u_a = u1 - u3 and u_s = u1 - 2u2 + u3 (V does not depend on u1 + u2 + u3)
+# trilayer of identical layers (examples/trilayer_field.jl): the twist θ between the layers 1 and 2 (ϕ0) and -nθ
+# between 2 and 3 (n = 1: the alternating twist, n = -1: the helical one), the next-nearest interface (1, 3) with its
+# own potential P2, a fixed shift δ of the outer layers, and two fields, u_a = u1 - u3 and u_s = u1 - 2u2 + u3 (V does
+# not depend on u1 + u2 + u3)
 function potential!(dVdu, u, moire, ws, P1, P2, δ, n::Integer)
     return stacking_energy!(dVdu, u, moire, ws) do ϕ0, ua, us
         ua += δ
