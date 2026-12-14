@@ -96,7 +96,8 @@ It builds on earlier continuum theories of lattice relaxation in moiré material
 [4] S. Carr, D. Massatt, S. B. Torrisi, P. Cazeaux, M. Luskin, and E. Kaxiras,
 *Relaxation and domain formation in incommensurate two-dimensional heterostructures*,
 [Phys. Rev. B **98**, 224102](https://doi.org/10.1103/PhysRevB.98.224102) (2018),
-also the source of the parameters of twisted bilayer graphene in the example and in `examples/`.
+also the source of the parameters of twisted bilayer graphene in the example and in `examples/`, and of R-stacked MoS2
+in `examples/trilayer_field.jl`.
 
 [5] S. Dai, Y. Xiang, and D. J. Srolovitz,
 *Twisted bilayer graphene: Moiré with a twist*,
@@ -129,6 +130,13 @@ The reconstruction these theories describe has been imaged, e.g., in
 [11] A. Weston *et al.*,
 *Atomic reconstruction in twisted bilayers of transition metal dichalcogenides*,
 [Nat. Nanotechnol. **15**, 592](https://doi.org/10.1038/s41565-020-0682-9) (2020).
+
+The out-of-plane polarization of the stacking domains and its coupling to a perpendicular field, used in
+`examples/trilayer_field.jl`, are described in
+
+[12] D. Bennett,
+*Theory of polar domains in moiré heterostructures*,
+[Phys. Rev. B **105**, 235445](https://doi.org/10.1103/PhysRevB.105.235445) (2022).
 
 A paper on the package itself is in preparation; how to cite it will be added here.
 

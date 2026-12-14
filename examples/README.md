@@ -27,10 +27,11 @@ $$E_\mathrm{tot} = E_\mathrm{el} + \big\langle V_1(\phi_{12}) + V_1(\phi_{23}) +
 \qquad P = P_1(\phi_{12}) + P_1(\phi_{23}) + P_2(\phi_{13}),$$
 
 with the stacking energies $V_1$ of neighboring layers and $V_2$ of the outer pair, and $P$ the out-of-plane dipole per
-cell of the interfaces (e Å). All four are D3 series, with the coefficients `[c1, c2, c3, p1, p3]` of `VdV_fast`
-(`docs/reference.md`, Geometry and stacking potential), so that the field only changes the coefficients, to
-$V_1 - 100 E P_1$ and $V_2 - 100 E P_2$ (meV/cell; 1 V/nm times 1 e Å is 100 meV). Each relaxation also returns
-$\langle P\rangle$.
+cell of the interfaces (e Å), which couples to the field as in D. Bennett,
+[Phys. Rev. B **105**, 235445](https://doi.org/10.1103/PhysRevB.105.235445) (2022). All four are D3 series, with the
+coefficients `[c1, c2, c3, p1, p3]` of `VdV_fast` (`docs/reference.md`, Geometry and stacking potential), so that the
+field only changes the coefficients, to $V_1 - 100 E P_1$ and $V_2 - 100 E P_2$ (meV/cell; 1 V/nm times 1 e Å is
+100 meV). Each relaxation also returns $\langle P\rangle$.
 
 **Fields.** The energy does not depend on the center of mass $u_1 + u_2 + u_3$, which relaxes for free. The two fields
 are $u_a = u_1 - u_3$ and $u_s = u_1 - 2u_2 + u_3$, with $u_1 - u_2 = (u_a + u_s)/2$ and $u_2 - u_3 = (u_a - u_s)/2$,
@@ -63,8 +64,12 @@ any of them that is lower than the branch; `follow = :lowest` goes on from the l
 within $3 \times 10^{-12}$ meV/cell of those at `atol = 1e-9`; tighter values often end on the energy instead, which no
 longer changes in double precision, and `relax_moire` then reports that the relaxation did not converge.
 
-**Parameters.** The runs at the end of the script relax R-stacked MoS2 with $n = 2$; the dipole `P_AB` is an estimate
-to be replaced by a DFT value. The set of graphene of the other examples, without polarization, is there as comments.
+**Parameters.** The runs at the end of the script relax R-stacked MoS2 with $n = 2$, with the Lamé constants
+($\mu = G$, $\lambda = K - G$) and the stacking energy of 0° MoS2 in Table I of Carr et al.,
+[Phys. Rev. B **98**, 224102](https://doi.org/10.1103/PhysRevB.98.224102) (2018). The dipole `P_AB = 0.003` e Å is an
+estimate: the DFT fit for 3R MoS2 in Table II of Bennett's supplementary information gives 0.0042 e Å at AB, of which
+0.0035 from the first star, the only one in the script. The set of graphene of the other examples, without
+polarization, is there as comments.
 The runs take about 20 s with two threads.
 
 **Files.** JLD2, in `output/trilayer_field/RtMoS2_n2/` (`folder`), and in its subfolder `C3/` for the runs with
