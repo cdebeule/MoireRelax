@@ -303,9 +303,9 @@ timed(f, what) = (t = @elapsed(f()); @printf("%s: %.1f s\n", what, t))
 λ = 49866 - μ
 V1g = [14.02 / 2, -2.542 / 2, -0.884 / 2, 0, 0]         # neighboring layers [c1, c2, c3, p1, p3]
 V2g = [-0.5, 0, 0, 0, 0]                                # outer layers (e.g. zeros(5) or [0.1, 0, 0, 0, 0])
-P_AB = 0.003                                            # dipole per cell of an AB interface (e Å): an estimate; the
-                                                        # DFT fit of Bennett gives 0.0042 (README.md, Parameters)
-Pg1 = [0, 0, 0, -P_AB / 3sqrt(3), 0]                    # P1(ϕ) = 2 P0 Σ_n sin(b_n ⋅ ϕ) (first star), P0 = P_AB/3√3
+# dipole per cell of an interface (e Å): the DFT fit of Bennett for 3R MoS2 (SI, Table II), whose first- and
+# third-star coefficients 0.134e-2 and -0.0288e-2 are -2 p1 and -2 p3 here (README.md, Polarization): 0.0042 at AB
+Pg1 = [0, 0, 0, -0.134e-2 / 2, 0.0288e-2 / 2]
 Pg2 = zeros(5)                                          # polarization of the outer pair (0: none)
 
 n = 2                                                   # (θ12, θ23) = (θ, -nθ)

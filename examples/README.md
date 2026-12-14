@@ -39,10 +39,14 @@ and $E_\mathrm{el} = E_1[u_a]/2 + E_1[u_s]/6$, with $E_1$ the elastic energy of 
 $2/(\lambda + 2\mu)$, $2/\mu$ for $u_a$ and $6/(\lambda + 2\mu)$, $6/\mu$ for $u_s$ (`model`). The preconditioner
 couples each field to the stiffness $k$ of $V_1 - 100 E P_1$ at its minimum.
 
-**Polarization.** The first star $P_1(\phi) = 2P_0 \sum_n \sin(b_n \cdot \phi)$ ($p_1 = -P_0$) is odd in $\phi$, as the
-dipole of an R-stacked interface, whose AB and BA stackings have opposite dipoles: at AB, $\phi = (a_1 + a_2)/3$,
-$P_1 = 3\sqrt3\, P_0$, which the script sets from the dipole `P_AB` of an AB interface. The field keeps the C3
-symmetry, so that the angle and field sweeps can run on a `WorkspaceC3`.
+**Polarization.** The dipole of an R-stacked interface is odd in $\phi$,
+$P_1(\phi) = -2\sum_n \big[p_1 \sin(b_n \cdot \phi) + p_3 \sin(2b_n \cdot \phi)\big]$, so that its AB and BA stackings
+have opposite dipoles: at AB, $\phi = (a_1 + a_2)/3$, $P_1 = -3\sqrt3\,(p_1 - p_3)$. The script takes the DFT fit of
+Bennett for 3R MoS2 (Table II of his supplementary information), $p_0 = \varphi_1 f_1 + \varphi_3 f_3$ with
+$\varphi_1 = 0.134 \times 10^{-2}$ and $\varphi_3 = -0.0288 \times 10^{-2}$ e Å. His odd stars $f_1$ and $f_3$ (his
+Eq. 4) are $\sum_n \sin(b_n \cdot \phi)$ and $\sum_n \sin(2b_n \cdot \phi)$, so that $p_1 = -\varphi_1/2$ and
+$p_3 = -\varphi_3/2$, and $P_1 = 0.0042$ e Å at AB (0.77 pC/m for $a = 3.18$ Å). The field keeps the C3 symmetry, so
+that the angle and field sweeps can run on a `WorkspaceC3`.
 
 **Sliding.** A shift $\delta$ of layer 1 against layer 3, added to $u_a$, moves $\phi_{12}$ and $\phi_{23}$ by
 $\delta/2$ each. Where the first interface has the stacking AA ($\phi_{12} = 0$), the second then has the stacking
@@ -66,10 +70,8 @@ longer changes in double precision, and `relax_moire` then reports that the rela
 
 **Parameters.** The runs at the end of the script relax R-stacked MoS2 with $n = 2$, with the Lamé constants
 ($\mu = G$, $\lambda = K - G$) and the stacking energy of 0° MoS2 in Table I of Carr et al.,
-[Phys. Rev. B **98**, 224102](https://doi.org/10.1103/PhysRevB.98.224102) (2018). The dipole `P_AB = 0.003` e Å is an
-estimate: the DFT fit for 3R MoS2 in Table II of Bennett's supplementary information gives 0.0042 e Å at AB, of which
-0.0035 from the first star, the only one in the script. The set of graphene of the other examples, without
-polarization, is there as comments.
+[Phys. Rev. B **98**, 224102](https://doi.org/10.1103/PhysRevB.98.224102) (2018), and the dipole of Bennett
+(Polarization). The set of graphene of the other examples, without polarization, is there as comments.
 The runs take about 20 s with two threads.
 
 **Files.** JLD2, in `output/trilayer_field/RtMoS2_n2/` (`folder`), and in its subfolder `C3/` for the runs with

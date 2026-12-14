@@ -131,8 +131,8 @@ The reconstruction these theories describe has been imaged, e.g., in
 *Atomic reconstruction in twisted bilayers of transition metal dichalcogenides*,
 [Nat. Nanotechnol. **15**, 592](https://doi.org/10.1038/s41565-020-0682-9) (2020).
 
-The out-of-plane polarization of the stacking domains and its coupling to a perpendicular field, used in
-`examples/trilayer_field.jl`, are described in
+The out-of-plane polarization of the stacking domains and its coupling to a perpendicular field are described in the
+following paper, also the source of the dipole of R-stacked MoS2 in `examples/trilayer_field.jl`:
 
 [12] D. Bennett,
 *Theory of polar domains in moiré heterostructures*,
