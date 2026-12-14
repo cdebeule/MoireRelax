@@ -9,7 +9,7 @@ Scripts that use MoireRelax on complete problems. `Project.toml` in this folder 
 | `bilayer.jl` | a twisted bilayer at a few angles, with a figure of the relaxed moiré (CairoMakie) |
 | `bilayer_sweep.jl` | the same swept from 2° to 0.01°, with the shells following the angle: the Fourier components of the relaxation and the energies against the angle |
 | `trilayer.jl` | an alternating-twist trilayer, relaxed layer by layer |
-| `trilayer_field.jl` | a twisted homotrilayer with the twist angles θ and −nθ in a perpendicular electric field: angle and field sweeps, its polarization, and the sliding of the outer layers ([below](#twisted-trilayers-in-a-field)) |
+| `trilayer_field.jl` | a twisted homotrilayer with the twist angles θ and −nθ in a perpendicular electric field: angle and field sweeps, its polarization, and the sliding of the outer layers, with figures of the local energies and polarization, of the net polarization against the field and of the sliding ([below](#twisted-trilayers-in-a-field)) |
 
 ## Twisted trilayers in a field
 
@@ -73,6 +73,23 @@ longer changes in double precision, and `relax_moire` then reports that the rela
 [Phys. Rev. B **98**, 224102](https://doi.org/10.1103/PhysRevB.98.224102) (2018), and the dipole of Bennett
 (Polarization). The set of graphene of the other examples, without polarization, is there as comments.
 The runs take about 20 s with two threads.
+
+**Figures.** After the runs, the script draws three figures from their files (CairoMakie), into the same folder:
+
+- `maps_<θ>_E<E>.png` (`figure_maps(0.5, 1.0)`, the last state of the field sweep): over the moiré, the local
+  stacking energy $V_1(\phi_{12}) + V_1(\phi_{23}) + V_2(\phi_{13})$, the elastic energy density of the three layers,
+  the electric energy $-EP$ and the polarization $P$, with their means $\langle V\rangle$, $E_\mathrm{el}$,
+  $-E\langle P\rangle$ and $\langle P\rangle$ in the title. `local_maps` computes them on a grid of 192 points with the
+  modes of the run. The elastic energy density of a layer is $\frac{\lambda + \mu}{2}(\nabla\cdot u)^2 +
+  \frac{\mu}{2}|\gamma|^2$, with $\gamma = (\partial_x + i\partial_y)(u_x + iu_y)$ its shear strain, so that a rotation
+  costs nothing; the strains are fourth-order differences on the grid, and the mean of the map agrees with
+  $E_\mathrm{el}$ to about $10^{-5}$.
+- `field_<θ>.png` (`figure_field`): along the field sweep, $\langle P\rangle$ in units of the dipole $P_\mathrm{AB}$ of
+  an AB interface, and the changes of the elastic, stacking and electric energies and of their sum from $E = 0$. The
+  energy `E_V` of the runs is the mean of $V - EP$, so that the stacking energy is `E_V` $+ E\langle P\rangle$.
+- `sliding_<θ>.png` (`figure_sliding`): the relaxed energy over the configurations $\Delta = t_1 a_1 + t_2 a_2$ of the
+  shift map, with the mean force as arrows, its lowest point and the minimum of `shift_minimize`, and $\langle P\rangle$
+  over the same configurations.
 
 **Files.** JLD2, in `output/trilayer_field/RtMoS2_n2/` (`folder`), and in its subfolder `C3/` for the runs with
 `symmetry = :C3`:

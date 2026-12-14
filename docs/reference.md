@@ -68,7 +68,7 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 | `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `minimize_lbfgs`, `check_gradient` |
 | `src/Precompile.jl` | the workload run while the package is precompiled |
 | `Project.toml` | name, identifier (UUID) and dependencies of the package |
-| `examples/bilayer.jl`, `examples/bilayer_sweep.jl`, `examples/trilayer.jl`, `examples/trilayer_field.jl` | a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; an alternating-twist trilayer relaxed layer by layer; a twisted trilayer (θ, −nθ) in a perpendicular field, with its polarization and the sliding of the outer layers (`examples/README.md`); `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
+| `examples/bilayer.jl`, `examples/bilayer_sweep.jl`, `examples/trilayer.jl`, `examples/trilayer_field.jl` | a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; an alternating-twist trilayer relaxed layer by layer; a twisted trilayer (θ, −nθ) in a perpendicular field, with its polarization and the sliding of the outer layers, and figures of its local energies and polarization, of the net polarization against the field and of the sliding (`examples/README.md`); `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
 | `docs/reference.md` | this document |
 | `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
 
@@ -187,7 +187,8 @@ grid of a workspace and can be brought to any points:
   one coefficient per mode of `moire`, so a C3 solution must first be expanded to its stars.
 
 `examples/bilayer.jl` uses these for the stacking energy, the displacement with its direction and the local twist angle
-of a relaxed bilayer.
+of a relaxed bilayer, and `examples/trilayer_field.jl` for the local stacking, elastic and electric energies and the
+polarization of a trilayer (its strains by differences on the grid).
 
 `make_bvecs(N_shell)` lists the representative b vectors: $(n_1, n_2)$ rotated by $0$, $2\pi/3$, $4\pi/3$; the $6s$
 vectors $\pm g$ of shell $s$ have $\max(|n_1|, |n_2|, |n_1 - n_2|) = s$. The shells come in increasing order, so the

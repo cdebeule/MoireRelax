@@ -1,13 +1,15 @@
 # A twisted homotrilayer whose two interfaces have the twist angles θ and -nθ, with or without a perpendicular
 # electric field: relaxation at a series of angles, field sweeps (poling and hysteresis loops), and the sliding of the
-# outer layers (scans and maps of the relaxed energy against their shift, and its minimum). examples/README.md,
-# Twisted trilayers in a field, describes the model, the functions and the files. Run from the repository root with
-# `julia -t auto --project=examples examples/trilayer_field.jl`; the runs at the end write their files (JLD2) to
+# outer layers (scans and maps of the relaxed energy against their shift, and its minimum), with figures: the local
+# energies and the polarization of the relaxed moiré, the net polarization and the energies against the field, and the
+# sliding. examples/README.md, Twisted trilayers in a field, describes the model, the functions, the figures and the
+# files. Run from the repository root with `julia -t auto --project=examples examples/trilayer_field.jl`
+# (examples/Project.toml has CairoMakie and JLD2); the runs write their files (JLD2) and the figures (PNG) to
 # output/trilayer_field/.
 
 using MoireRelax
 using LinearAlgebra, StaticArrays, Printf, Random
-using JLD2
+using JLD2, CairoMakie
 
 # V1(ϕ12) + V1(ϕ23) + V2(ϕ13) at a grid point and its derivatives with respect to the fields u_a = u1 - u3 and
 # u_s = u1 - 2u2 + u3, for the coefficients P1, P2 of V1, V2 (static vectors) and the shift δ of the outer layers
@@ -288,6 +290,44 @@ end
 # runs f() and prints how long it took
 timed(f, what) = (t = @elapsed(f()); @printf("%s: %.1f s\n", what, t))
 
+# a state written by the runs: its fields u = [ua_para ua_perp us_para us_perp], its shift δ and the file's contents
+function load_state(file)
+    d = load(file)
+    return [d["ua_para"] d["ua_perp"] d["us_para"] d["us_perp"]], SVector{2}(d["δ"]), d
+end
+
+# the derivative of the grid array F along its dimension dim, the coordinate s_dim of the cell (grid points at
+# s = (k - 1)/N): periodic, by fourth-order centered differences
+function grid_derivative(F, dim)
+    N = size(F, dim)
+    at(k) = circshift(F, ntuple(d -> d == dim ? -k : 0, ndims(F)))     # F at the point k steps further along dim
+    return (N / 12) .* (8 .* (at(1) .- at(-1)) .- (at(2) .- at(-2)))
+end
+
+# the local fields of the state u (shift δ) at the angle θ and the field E (V/nm), on the grid of the workspace ws,
+# which has the modes of the run (a finer grid gives smoother maps): the stacking energy V1(ϕ12) + V1(ϕ23) + V2(ϕ13),
+# the polarization P and the electric energy -E P of the interfaces, and the elastic energy density of the three
+# layers, e1(u_a)/2 + e1(u_s)/6, with e1 = (λ + μ)/2 (∇⋅u)² + μ/2 |γ|² that of one layer and γ = (∂x + i∂y)(u_x + i u_y)
+# its shear strain. In meV/cell and e Å per cell; their means over the cell are ⟨V⟩, E_el, -E⟨P⟩ and ⟨P⟩.
+function local_maps(u, δ, θ, E, n, μ, λ, V1g, V2g, Pg1, Pg2, ws)
+    moire = MoireGeometry(moire_matrix(θ), ws)
+    D = copy(to_grid!(ws, u, moire))                                # u_a and u_s (u_x + i u_y, units a) on the grid
+    vec2(w) = SA[real(w), imag(w)]
+    function on_grid(c1, c2)                                        # the sum over the interfaces, coefficients c1, c2
+        s1, s2 = SVector{5,Float64}(c1), SVector{5,Float64}(c2)
+        return [first(local_terms(ϕ0, vec2(a), vec2(s), s1, s2, δ, n))
+                for (ϕ0, a, s) in zip(ws.ϕ0, view(D, :, :, 1), view(D, :, :, 2))]
+    end
+    P = on_grid(Pg1, Pg2)
+    G = moire.G / (2π * moire.L)                                    # ∂r = G ∂s / 2π, r in units L and u in units a
+    d1, d2 = grid_derivative(D, 1), grid_derivative(D, 2)
+    dx, dy = G[1, 1] .* d1 .+ G[1, 2] .* d2, G[2, 1] .* d1 .+ G[2, 2] .* d2     # ∂x and ∂y of u_x + i u_y
+    div, γ = real.(dx) .+ imag.(dy), dx .+ im .* dy
+    e1 = (λ + μ) / 2 .* div .^ 2 .+ μ / 2 .* abs2.(γ)
+    return (; moire, stacking = on_grid(V1g, V2g), elastic = e1[:, :, 1] ./ 2 .+ e1[:, :, 2] ./ 6,
+            electric = -100E .* P, P)
+end
+
 ### Material parameters (meV per monolayer cell; P in e Å per cell)
 
 # graphene (Carr et al., Phys. Rev. B 98, 224102 (2018)), without polarization
@@ -359,3 +399,122 @@ end
 # timed("shift sweep") do
 #     shift_sweep(reverse(0.2:0.1:1.0), n, 0.0:0.1:1.0, μ, λ, V1g, V2g, N_shell, folder; Pg1, Pg2, E, solver, opts...)
 # end
+
+### Figures (CairoMakie), from the files of the runs, written to the same folder
+
+# text sizes of the axes and colorbars, as in examples/bilayer.jl
+axis_text = (xlabelsize = 21, ylabelsize = 21, xticklabelsize = 17, yticklabelsize = 17, titlesize = 20)
+cbar_text = (labelsize = 21, ticklabelsize = 17)
+
+# saves the figure, at the size of its content, as folder/name
+function save_figure(fig, name)
+    resize_to_layout!(fig)
+    file = folder * name
+    save(file, fig; px_per_unit = 2)
+    println("figure saved as ", file)
+end
+
+# the relaxed moiré at the angle θ and the field E (a state of the field sweep): the local stacking, elastic and
+# electric energies and the polarization, on a finer grid with the modes of the run, at Cartesian points (units of L)
+function figure_maps(θ, E)
+    u, δ, st = load_state(folder * "C3/u_$(θ)_E$(E)_p1_$(N_shell).jld2")
+    ws = WorkspaceC3(N_shell, 2, 192)
+    m = local_maps(u, δ, θ, E, n, μ, λ, V1g, V2g, Pg1, Pg2, ws)
+    @printf("mean elastic energy of the map: %.6f meV/cell (E_el of the run: %.6f)\n",
+            sum(m.elastic) / length(m.elastic), st["E_el"])
+    xs = ys = range(-1.1, 1.1, 221)
+    at_points(F) = grid_to_points(F, ws, m.moire, xs, ys)
+    fig = Figure(size = (1150, 1150), fontsize = 16)
+    panels = ((3, 1, m.stacking, L"stacking energy $V(\mathbf{r})$", L"$V$ (meV/cell)", :viridis),
+              (3, 3, m.elastic, L"elastic energy $e_\mathrm{el}(\mathbf{r})$", L"$e_\mathrm{el}$ (meV/cell)", :magma),
+              (4, 1, m.electric, L"electric energy $-E P(\mathbf{r})$", L"$-E P$ (meV/cell)", :RdBu),
+              (4, 3, 1e3 .* m.P, L"polarization $P(\mathbf{r})$", L"$P$ ($10^{-3}$ e Å)", :RdBu))
+    for (row, col, F, title, label, colormap) in panels
+        ax = Axis(fig[row, col]; title, xlabel = row == 4 ? L"x / L" : "", ylabel = col == 1 ? L"y / L" : "",
+                  limits = (-1.1, 1.1, -1.1, 1.1), axis_text...)
+        Fxy = at_points(F)
+        crange = colormap === :RdBu ? (; colorrange = (-1, 1) .* maximum(abs, Fxy)) : (;)   # zero in the middle
+        Colorbar(fig[row, col + 1], heatmap!(ax, xs, ys, Fxy; colormap, crange...); label, cbar_text...)
+    end
+    for col in (1, 3)
+        colsize!(fig.layout, col, Aspect(3, 1.0))      # square axes that fill their cells: the colorbars match them
+    end
+    θs, Es, Ls = @sprintf("%.2f", θ), @sprintf("%.1f", E), @sprintf("%.1f", m.moire.L)
+    head = L"MoS$_2$ trilayer ($\theta$, $-%$(n)\theta$), $\theta = %$θs^\circ$, $L = %$Ls$ $a$, $E = %$Es$ V/nm"
+    Label(fig[1, 1:4], head; fontsize = 22, tellwidth = false)
+    P = st["P"]                                         # E_V of the run holds the electric energy -E⟨P⟩
+    el, V, W, Pm = (@sprintf("%.3f", x) for x in (st["E_el"], st["E_V"] + 100E * P, -100E * P, P / 1e-4))
+    totals = string(raw"$E_\mathrm{el} = ", el, raw"$, $\langle V \rangle = ", V, raw"$, $-E \langle P \rangle = ", W,
+                    raw"$ meV/cell, $\langle P \rangle = ", Pm, raw" \times 10^{-4}$ e Å")
+    Label(fig[2, 1:4], L"%$totals"; fontsize = 19, tellwidth = false)
+    save_figure(fig, "maps_$(θ)_E$(E).png")
+end
+
+# the field sweep at the angle θ: the net polarization in units of the dipole P_AB of an AB interface, and the elastic,
+# stacking and electric energies along the path, from their values at E = 0 (one line style per pass)
+function figure_field(θ)
+    d = load(folder * "C3/loop_$(θ)_$(N_shell).jld2")
+    Es, pass, P, E_el, E_V, Pg = d["Es"], d["pass"], d["P"], d["E_el"], d["E_V"], d["Pg"]
+    P_AB = -3sqrt(3) * (Pg[4] - Pg[5])                 # first and third stars
+    electric = -100 .* Es .* P
+    stacking = E_V .- electric                          # E_V of the runs holds the electric energy
+    curves = (("elastic", E_el .- E_el[1], :royalblue), ("stacking", stacking .- stacking[1], :darkorange),
+              ("electric", electric, :seagreen), ("total", E_el .+ E_V .- E_el[1] .- E_V[1], :black))
+    fig = Figure(size = (1200, 520), fontsize = 16)
+    ax1 = Axis(fig[2, 1]; xlabel = L"$E$ (V/nm)", ylabel = L"\langle P \rangle / P_\mathrm{AB}",
+               title = "net polarization", axis_text...)
+    ax2 = Axis(fig[2, 2]; xlabel = L"$E$ (V/nm)", ylabel = "change from E = 0 (meV/cell)", title = "energies",
+               axis_text...)
+    hlines!(ax2, [0]; color = :gray, linestyle = :dot)
+    styles = (:solid, :dash, :dot, :dashdot)
+    for p in unique(pass)
+        sel = pass .== p
+        lines!(ax1, Es[sel], P[sel] ./ P_AB; color = :black, linestyle = styles[mod1(p, 4)], label = "pass $p")
+        for (name, y, color) in curves
+            lines!(ax2, Es[sel], y[sel]; color, linestyle = styles[mod1(p, 4)], label = p == 1 ? name : nothing)
+        end
+    end
+    length(unique(pass)) > 1 && axislegend(ax1; position = :lt)
+    axislegend(ax2; position = :lb)
+    θs = @sprintf("%.2f", θ)
+    head = L"MoS$_2$ trilayer ($\theta$, $-%$(n)\theta$), $\theta = %$θs^\circ$: field sweep"
+    Label(fig[1, 1:2], head; fontsize = 22, tellwidth = false)
+    save_figure(fig, "field_$(θ).png")
+end
+
+# the sliding at the angle θ: the relaxed energy over the configurations Δ = t1 a1 + t2 a2 of the outer layers, with
+# the mean force -dE/dδ as arrows (in the coordinates of Δ = (n + 1) δ / 2), the lowest point of the map and the minimum
+# of shift_minimize, and the net polarization over the same configurations
+function figure_sliding(θ)
+    d = load(folder * "shiftmap_$(θ)_$(N_shell).jld2")
+    t1s, t2s, Emap, Pmap, Fmap = d["t1s"], d["t2s"], d["Emap"], d["Pmap"], d["Fmap"]
+    h = (t1s[2] - t1s[1]) / 2
+    lim = (t1s[1] - h, t1s[end] + h, t2s[1] - h, t2s[end] + h)
+    fig = Figure(size = (1200, 600), fontsize = 16)
+    ax1 = Axis(fig[2, 1]; xlabel = L"t_1", ylabel = L"t_2", limits = lim, title = "relaxed energy", axis_text...)
+    Colorbar(fig[2, 2], heatmap!(ax1, t1s, t2s, Emap; colormap = :viridis); label = L"$E$ (meV/cell)", cbar_text...)
+    points = vec([Point2f(t1, t2) for t1 in t1s, t2 in t2s])
+    forces = vec([Vec2f(([a1 a2] \ -Fmap[:, i, j]) * (n + 1) / 2) for i in eachindex(t1s), j in eachindex(t2s)])
+    arrows2d!(ax1, points, forces; align = :center, lengthscale = 1.6h / maximum(norm, forces), minshaftlength = 0,
+              shaftwidth = 1.5, tipwidth = 5, tiplength = 6, color = :white)   # the longest 0.8 of their spacing
+    i, j = Tuple(argmin(Emap))
+    scatter!(ax1, [t1s[i]], [t2s[j]]; marker = :star5, markersize = 20, color = :red, label = "lowest of the map")
+    t = load(folder * "u_$(θ)_dmin_$(N_shell).jld2", "t")
+    scatter!(ax1, [t[1]], [t[2]]; marker = :xcross, markersize = 20, color = :orange, label = "minimum")
+    axislegend(ax1; position = :rt)
+    ax2 = Axis(fig[2, 3]; xlabel = L"t_1", limits = lim, title = "net polarization", axis_text...)
+    Pmax = 1e3 * maximum(abs, Pmap)
+    Colorbar(fig[2, 4], heatmap!(ax2, t1s, t2s, 1e3 .* Pmap; colormap = :RdBu, colorrange = (-Pmax, Pmax));
+             label = L"$\langle P \rangle$ ($10^{-3}$ e Å)", cbar_text...)
+    for col in (1, 3)
+        colsize!(fig.layout, col, Aspect(2, 1.0))
+    end
+    θs = @sprintf("%.2f", θ)
+    head = L"MoS$_2$ trilayer ($\theta$, $-%$(n)\theta$), $\theta = %$θs^\circ$: sliding, $\Delta = t_1 a_1 + t_2 a_2$"
+    Label(fig[1, 1:4], head; fontsize = 22, tellwidth = false)
+    save_figure(fig, "sliding_$(θ).png")
+end
+
+figure_maps(0.5, 1.0)                                   # the last state of the field sweep above
+figure_field(0.5)
+figure_sliding(0.5)

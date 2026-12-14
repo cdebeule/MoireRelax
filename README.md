@@ -21,7 +21,7 @@ method is described in Refs. [1] and [2].
 - [`examples/`](examples) has complete scripts for twisted bilayers ([Example](#example)) and trilayers, among them a
   twisted trilayer in a perpendicular electric field, with its polarization and the sliding of its outer layers. The
   package computes the displacement fields and evaluates them at any points; plotting is left to the user, and the
-  bilayer examples show how to do it with CairoMakie.
+  examples show how to do it with CairoMakie.
 
 ## Installation
 
