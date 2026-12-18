@@ -51,8 +51,9 @@ moiré-cell solution as the start of a supercell run. wsa may be anything with t
 (; bvecs = params["bvecs"]) of a saved run.
 """
 function transfer_modes(X, wsa, wsb)
-    # keys: 27720x is an integer for det S ≤ 12 (27720 = lcm(1, …, 12)); beyond, the same rational gives the same double
-    # (correctly rounded division), and two different modes share a key only if the lcm of the determinants exceeds 27720
+    # keys: 27720x is an integer for det S ≤ 12 (27720 = lcm(1, …, 12)); beyond, the same rational gives the same
+    # double (correctly rounded division), and two different modes share a key only if the lcm of the determinants
+    # exceeds 27720
     key(x) = (round(Int, 27720x[1]), round(Int, 27720x[2]))
     pos = Dict(key(x) => m for (m, x) in enumerate(eachcol(wsa.bvecs)))
     Y = zeros(ComplexF64, size(wsb.bvecs, 2), size(X, 2))
@@ -76,8 +77,8 @@ moire_periodic(ws) = [all(abs.(x .- round.(x)) .< 1e-9) for x in eachcol(ws.bvec
 """
     supercell_fraction(c, ws)
 
-The fraction of Σ|c|² in the modes of `ws` that are not moiré-periodic (rows of `c`: the modes), 0 for c = 0: how much
-a supercell state breaks the moiré translations.
+The fraction of Σ|c|² in the modes of `ws` that are not moiré-periodic (rows of `c`: the modes), 0 for c = 0: how
+much a supercell state breaks the moiré translations.
 """
 function supercell_fraction(c, ws)
     total = sum(abs2, c)

@@ -3,9 +3,9 @@
 """
     elastic_energy(u, K, L, mult = 1)
 
-The elastic energy ``\\mathrm{mult} \\sum |u|^2 / (K L^2)`` (meV per monolayer cell) of the mode amplitudes `u`, with the
-compliances `K` as one row for all modes (1 × 2nf) or one row per mode (n × 2nf), the moiré length `L` and `mult` the
-number of modes that share each amplitude (`multiplicity(ws)`).
+The elastic energy ``\\mathrm{mult} \\sum |u|^2 / (K L^2)`` (meV per monolayer cell) of the mode amplitudes `u`, with
+the compliances `K` as one row for all modes (1 × 2nf) or one row per mode (n × 2nf), the moiré length `L` and `mult`
+the number of modes that share each amplitude (`multiplicity(ws)`).
 """
 function elastic_energy(u, K, L, mult = 1)
     E = 0.0
@@ -14,6 +14,17 @@ function elastic_energy(u, K, L, mult = 1)
     end
     return mult * E / L^2
 end
+
+"""
+    layer_compliances(λ, μ) -> 1 × 2 matrix
+
+The compliances `[1/(λ + 2μ)  1/μ]` of a monolayer with the Lamé constants `λ`, `μ` (meV/cell), for its dilation and
+rotation amplitudes: a row of `K` for `relax_moire`. Compliances in series add, so the relative displacement u1 - u2
+of two layers has `layer_compliances(λ1, μ1) + layer_compliances(λ2, μ2)` (two equal layers:
+`2layer_compliances(λ, μ)`), and the fields of a stack of layers repeat the row (`repeat(layer_compliances(λ, μ), 1, 3)`
+for three equal layers).
+"""
+layer_compliances(λ, μ) = [1 / (λ + 2μ)  1 / μ]
 
 # the energy returned by potential! as a Float64, with a clear error for anything else
 energy_value(E::Real) = Float64(E)
@@ -30,7 +41,7 @@ energy with respect to the fields, used to precondition both solvers. The starti
 come from fewer shells). With `verbose`, each call prints one line with `label`, the solver, the iterations and the
 energies. The result is a named tuple: `u, E_el, E_V, converged = relax_moire(...)` also works.
 
-  - solver = :lbfgs: rtol = 1e-6, atol = nothing, max_iter = 300, m = 10; further keywords go to `Optim.Options`
+  - solver = :lbfgs: rtol = 1e-6, atol = nothing, max_iter = 300, m = 5; further keywords go to `Optim.Options`
   - solver = :diis: rtol = 1e-6, atol = 1e-14, max_iter = 300, max_iter_relax = 10, rtol_relax = 1e-2,
     atol_relax = 1e-14, β_simplemix = 1, restart = 20, maxdim = 20, show_trace = false
 
@@ -42,7 +53,8 @@ Base.@nospecializeinfer function relax_moire(@nospecialize(potential!), K, C, mo
     size(C, 2) == nf || throw(DimensionMismatch("C must be square (nf × nf), got $(size(C))"))
     size(K, 2) == 2nf && size(K, 1) in (1, n) ||
         throw(DimensionMismatch("K must be 1 × 2nf or n × 2nf = $((n, 2nf)), got $(size(K))"))
-    isempty(u0) || size(u0, 2) == 2nf || throw(DimensionMismatch("u0 must have 2nf = $(2nf) columns, got $(size(u0, 2))"))
+    isempty(u0) || size(u0, 2) == 2nf ||
+        throw(DimensionMismatch("u0 must have 2nf = $(2nf) columns, got $(size(u0, 2))"))
     solver in (:lbfgs, :diis) || throw(ArgumentError("unknown solver $solver: use :lbfgs or :diis"))
     u = zeros(ComplexF64, n, 2nf)
     n0 = min(n, size(u0, 1))
@@ -69,12 +81,12 @@ end
 
 # LBFGS in the variables x of precond, u = S x; converged is Optim's gradient criterion
 Base.@nospecializeinfer function _relax_lbfgs!(u, @nospecialize(potential!), K, C, moire, mult; rtol = 1e-6,
-                                               atol = nothing, max_iter = 300, m = 10, kwargs...)
+                                               atol = nothing, max_iter = 300, m = 5, kwargs...)
     n, ncol, L = size(u, 1), size(u, 2), moire.L
     S, Sinv = precond(K, C, L, moire; mult)
     x0 = zeros(2n * ncol)
     transform!(cplx(x0, n, ncol), Sinv, u)
-    fg! = LBFGSObjective(potential!, u, similar(u), similar(u), S, K, L, mult)
+    fg! = LBFGSObjective(potential!, u, similar(u), S, K, L, mult)
     res = minimize_lbfgs(fg!, x0; rtol, atol, max_iter, m, kwargs...)
     transform!(u, S, cplx(Optim.minimizer(res), n, ncol))
     E_el = elastic_energy(u, K, L, mult)
@@ -83,11 +95,11 @@ end
 
 cplx(x, n, ncol) = reshape(reinterpret(ComplexF64, x), n, ncol)  # x for Optim: real and imaginary parts
 
-# the energy E(x) of _relax_lbfgs! and its gradient G = ∂E/∂x, as fg!(F, G, x) for Optim (only_fg!)
+# the energy E(x) of _relax_lbfgs! and its gradient G = ∂E/∂x, as fg!(F, G, x) for Optim (only_fg!); the change of
+# variables, the elastic energy and the gradient each take one threaded pass over the modes (Harmonic.jl)
 struct LBFGSObjective{TU,TS,TK}
     potential!::Any # Any, so that the solver is compiled once for all models (reference, Precompilation)
     u::TU
-    gu::TU
     dVdu::TU
     S::TS
     K::TK
@@ -96,26 +108,22 @@ struct LBFGSObjective{TU,TS,TK}
 end
 
 function (o::LBFGSObjective)(F, G, x)
-    (; u, gu, dVdu, S, K, L, mult) = o
-    n, ncol = size(u)
-    transform!(u, S, cplx(x, n, ncol))
+    (; u, dVdu, S, K, L, mult) = o
+    E_el = sx_energy!(u, S, x, K, L, mult)                      # u = S x and its elastic energy
     E_V = energy_value(o.potential!(G === nothing ? nothing : dVdu, u))
-    if G !== nothing
-        @. gu = mult * (2u / (K * L^2) + dVdu)                  # ∂E/∂(Re u) + i ∂E/∂(Im u)
-        transform!(cplx(G, n, ncol), S, gu; transpose = true)   # ∂E/∂x = Sᵀ ∂E/∂u
-    end
-    return elastic_energy(u, K, L, mult) + E_V
+    G === nothing || gradient_x!(G, S, u, dVdu, K, L, mult)     # ∂E/∂x = Sᵀ ∂E/∂u
+    return E_el + E_V
 end
 
 """
-    minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 10, kwargs...)
+    minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 5, kwargs...)
 
 LBFGS (Optim) on `fg!(F, G, x)` (Optim's `only_fg!` convention) in variables `x` scaled such that the Hessian is ≈ 1,
 from `x0`. The gradient tolerance is `rtol` times the size of the solution, estimated from the first evaluation as
 ``x_0 - \\partial E/\\partial x(x_0)`` (a Newton step for a unit Hessian), or `atol` if given; `m` is the history.
 Further keywords go to `Optim.Options` (e.g. `show_trace = true`). Returns Optim's result.
 """
-function minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 10, kwargs...)
+function minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 5, kwargs...)
     G0 = similar(x0)
     F0 = fg!(0.0, G0, x0)
     g_tol = something(atol, rtol * max(maximum(abs, x0 .- G0), eps()))

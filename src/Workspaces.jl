@@ -14,6 +14,7 @@ struct Workspace{LAT<:Lattice,T,B,NI,PB,PF} <: AbstractWorkspace
     D::Array{Complex{T},3}          # u_x + i u_y of each field on the grid, then the forces, then their FFT
     pB::PB                          # out-of-place backward FFT: W → D
     pF::PF                          # in-place forward FFT of D
+    fft_threads::Int                # threads of the two FFT plans
 end
 
 # with C3 symmetry: one mode per star {g, Rg, R²g} and one grid point per C3 orbit (reference)
@@ -30,30 +31,39 @@ struct WorkspaceC3{LAT<:Lattice,T,PB,PF} <: AbstractWorkspace
     pB::PB                          # out-of-place backward FFT: W → D
     pF::PF                          # in-place forward FFT of D
     orb::Matrix{Int}                # C3 orbits of the grid (grid_orbits)
+    fft_threads::Int                # threads of the two FFT plans
 end
 
-"The phases ``(1, \\omega, \\omega^2)``, ``\\omega = e^{2\\pi i/3}``, of ``u_x + i u_y`` at ``R^{r-1} g``, r = 1, 2, 3, of a C3-symmetric field."
+"""
+The phases ``(1, \\omega, \\omega^2)``, ``\\omega = e^{2\\pi i/3}``, of ``u_x + i u_y`` at ``R^{r-1} g``, r = 1, 2, 3,
+of a C3-symmetric field.
+"""
 const ω3 = (complex(1.0), cis(2π / 3), cis(4π / 3))
 
 """
-    Workspace(N_shell, nf, N = 0; lattice = Hexagonal(), S = nothing, pad = 1, flags = FFTW.MEASURE, fft_threads = 1)
+    Workspace(N_shell, nf, N = 0; lattice = Hexagonal(), S = nothing, pad = 1, flags = FFTW.ESTIMATE,
+              fft_threads = nothing)
 
 The modes of `N_shell` shells of the lattice, one of each pair ±g, and an N × N real-space grid of the moiré cell for
 `nf` displacement fields, with the FFT plans between them (`to_grid!`, `from_grid!`); no symmetry is assumed. Without
 `N`, the grid is the smallest FFT-friendly size ≥ pad (2N_shell + 1); pad = 1.5 to 2 reduces aliasing at small angles.
 With a supercell `S` (columns: the supercell vectors in units of the moiré lattice vectors), the modes within `N_shell`
 shells of the moiré reciprocal lattice, by shell, and an N1 × N2 grid of the supercell (reference, Supercells).
-`flags` and `fft_threads` go to the FFT plans. The fields `lattice`, `nf`, `S`, `bvecs` (the reciprocal coordinates
-of the modes, one per column), `N` and `ϕ0` (the rigid disregistry on the grid) are part of the interface; the FFT
-buffers `W` and `D` are owned by the workspace, so use one workspace per concurrent relaxation.
+`flags` goes to the FFT plans (`FFTW.MEASURE`: faster FFTs, but planning takes a while for each new grid size).
+`fft_threads` sets the threads of the FFTs; by default, all of Julia's threads on grids of at least 180 points per
+direction and one thread on smaller grids, where threads made the FFTs slower. The fields `lattice`, `nf`, `S`, `bvecs`
+(the reciprocal coordinates of the modes, one per column), `N`, `ϕ0` (the rigid disregistry on the grid) and
+`fft_threads` are part of the interface; the FFT buffers `W` and `D` are owned by the workspace, so use one workspace
+per concurrent relaxation.
 """
 function Workspace(N_shell::Integer, nf::Integer, N::Integer = 0; lattice::Lattice = Hexagonal(), S = nothing, kw...)
-    Smat, bvecs, Ns, kp, km, ϕ0, W, D, pB, pF = workspace_fields(1, lattice, N_shell, nf, N, S; kw...)
-    return Workspace(lattice, nf, Smat, bvecs, S === nothing ? Ns[1] : Ns, vec(kp), vec(km), ϕ0, W, D, pB, pF)
+    w = workspace_fields(1, lattice, N_shell, nf, N, S; kw...)
+    return Workspace(lattice, nf, w.S, w.bvecs, S === nothing ? w.Ns[1] : w.Ns, vec(w.kp), vec(w.km), w.ϕ0, w.W, w.D,
+                     w.pB, w.pF, w.fft_threads)
 end
 
 """
-    WorkspaceC3(N_shell, nf, N = 0; lattice = Hexagonal(), pad = 1, flags = FFTW.MEASURE, fft_threads = 1)
+    WorkspaceC3(N_shell, nf, N = 0; lattice = Hexagonal(), pad = 1, flags = FFTW.ESTIMATE, fft_threads = nothing)
 
 As `Workspace`, for fields with C3 symmetry, u(Rr) = R u(r): one mode per star {g, Rg, R²g} (the first of each star of
 `Workspace`, `bvecs[:, 1:3:end]`), and the stacking energy evaluated on one point of each C3 orbit of the grid (`orb`,
@@ -61,15 +71,19 @@ from `grid_orbits`). About three times fewer modes and grid points; for the moir
 """
 function WorkspaceC3(N_shell::Integer, nf::Integer, N::Integer = 0; lattice::Lattice = Hexagonal(), S = nothing, kw...)
     # S only to say clearly that a supercell needs Workspace (workspace_fields throws for it)
-    _, bvecs, Ns, kp, km, ϕ0, W, D, pB, pF = workspace_fields(3, lattice, N_shell, nf, N, S; kw...)
-    return WorkspaceC3(lattice, nf, bvecs, Ns[1], kp, km, ϕ0, W, D, pB, pF, grid_orbits(lattice, Ns[1]))
+    w = workspace_fields(3, lattice, N_shell, nf, N, S; kw...)
+    return WorkspaceC3(lattice, nf, w.bvecs, w.Ns[1], w.kp, w.km, w.ϕ0, w.W, w.D, w.pB, w.pF,
+                       grid_orbits(lattice, w.Ns[1]), w.fft_threads)
 end
 
 # fields of both workspaces: the modes and grid of the cell (Supercells.jl), one mode in nrot (1 or 3) of
 # cell_wavevectors, with the array positions kp[r, m], km[r, m] of ±R^(r-1) g_m for r = 1, …, nrot
-function workspace_fields(nrot, lat, N_shell, nf, N, S; pad::Real = 1, flags = FFTW.MEASURE, fft_threads::Integer = 1)
+function workspace_fields(nrot, lat, N_shell, nf, N, S; pad::Real = 1, flags = FFTW.ESTIMATE,
+                          fft_threads::Union{Integer,Nothing} = nothing)
     N_shell >= 1 || throw(ArgumentError("N_shell must be at least 1, got $N_shell"))
     nf >= 1 || throw(ArgumentError("nf, the number of fields, must be at least 1, got $nf"))
+    fft_threads === nothing || fft_threads >= 1 ||
+        throw(ArgumentError("fft_threads must be at least 1, got $fft_threads"))
     S === nothing || nrot == 1 ||
         throw(ArgumentError("WorkspaceC3 is for the moiré cell only: use Workspace(N_shell, nf; S) for a supercell"))
     Smat = S === nothing ? [1 0; 0 1] : Matrix{Int}(S)
@@ -85,14 +99,41 @@ function workspace_fields(nrot, lat, N_shell, nf, N, S; pad::Real = 1, flags = F
             n = R * n
         end
     end
-    allunique([vec(kp); vec(km)]) ||
+    distinct_positions(Ns, kp, km) ||
         throw(ArgumentError("grid $Ns too small for the modes: N must exceed twice the largest grid index of a mode"))
 
+    nt = something(fft_threads, default_fft_threads(Ns))
     W, D = zeros(ComplexF64, Ns..., nf), zeros(ComplexF64, Ns..., nf)
-    pB = plan_bfft(W, (1, 2); flags, num_threads = fft_threads)
-    pF = plan_fft!(D, (1, 2); flags, num_threads = fft_threads)
+    pB = plan_bfft(W, (1, 2); flags, num_threads = nt)
+    pF = plan_fft!(D, (1, 2); flags, num_threads = nt)
     fill!(W, 0) # planning may overwrite W
-    return Smat, bvecs, Ns, kp, km, cell_disregistry(lat, Smat, Ns), W, D, pB, pF
+    return (; S = Smat, bvecs, Ns, kp, km, ϕ0 = cell_disregistry(lat, Smat, Ns), W, D, pB, pF, fft_threads = nt)
+end
+
+# whether the array positions of ±g are distinct for all modes (the grid is large enough for the modes)
+function distinct_positions(Ns, kp, km)
+    taken = falses(Ns...)
+    for p in Iterators.flatten((kp, km))
+        taken[p] && return false
+        taken[p] = true
+    end
+    return true
+end
+
+# the threads of the FFT plans: all of Julia's threads on grids of at least 180 points per direction, else 1 (on
+# smaller grids, threaded FFTs were often slower than serial ones; reference, Workspaces)
+default_fft_threads(Ns) = minimum(Ns) >= 180 ? Threads.nthreads() : 1
+
+function Base.show(io::IO, ws::Workspace)
+    print(io, "Workspace(", size(ws.bvecs, 2), " modes, ", join(size(ws.ϕ0), "×"), " grid, ", ws.nf,
+          ws.nf == 1 ? " field" : " fields")
+    ws.S == [1 0; 0 1] || print(io, ", supercell ", ws.S)
+    print(io, ", ", ws.fft_threads, ws.fft_threads == 1 ? " FFT thread)" : " FFT threads)")
+end
+
+function Base.show(io::IO, ws::WorkspaceC3)
+    print(io, "WorkspaceC3(", size(ws.bvecs, 2), " stars, ", ws.N, "×", ws.N, " grid, ", ws.nf,
+          ws.nf == 1 ? " field, " : " fields, ", ws.fft_threads, ws.fft_threads == 1 ? " FFT thread)" : " FFT threads)")
 end
 
 """
@@ -118,9 +159,17 @@ The number of modes that share each stored amplitude: 1 for `Workspace`, 3 for `
 multiplicity(::Workspace) = 1
 multiplicity(::WorkspaceC3) = 3
 
-# array positions of +R^(r-1) g_m and -R^(r-1) g_m (Workspace: r = 1 only)
-kpos(ws::Workspace, r, m) = ws.kp[m], ws.km[m]
-kpos(ws::WorkspaceC3, r, m) = ws.kp[r, m], ws.km[r, m]
+# array positions of +R^(r-1) g_m and -R^(r-1) g_m: one per mode (Workspace), or one per rotation and mode (C3)
+mode_positions(kp::AbstractVector, km::AbstractVector, r, m) = kp[m], km[m]
+mode_positions(kp::AbstractMatrix, km::AbstractMatrix, r, m) = kp[r, m], km[r, m]
+
+# the threads of a workspace's FFT plans; other workspaces (of packages that build on MoireRelax) do their own FFTs
+fft_thread_count(ws::Union{Workspace,WorkspaceC3}) = ws.fft_threads
+fft_thread_count(::AbstractWorkspace) = 1
+
+# Polyester's tasks keep their threads busy for a while after a loop: before an FFT on several threads, put them to
+# sleep so that FFTW's tasks get the threads (as ThreadingUtilities advises; without it, threaded FFTs were no faster)
+before_fft(ws::AbstractWorkspace) = (fft_thread_count(ws) > 1 && sleep_all_tasks(); nothing)
 
 """
     grid_orbits(lattice, N)
@@ -153,16 +202,20 @@ mode amplitudes `u` (columns u_para, u_perp of each field; reference, Convention
 `ws.D`.
 """
 function to_grid!(ws::AbstractWorkspace, u::AbstractMatrix, moire::MoireGeometry)
-    (; W, D, pB, nf) = ws
+    (; W, D, pB, nf, kp, km) = ws
     (; g, invdotgg) = moire
-    for f in 1:nf, m in eachindex(g)
+    mult = multiplicity(ws)
+    @batch for m in eachindex(g)
         cu = -im * g[m] * invdotgg[m] # at +g: u_x + i u_y = cu (u_para + i u_perp)
-        cp, cm = cu * (u[m, 2f - 1] + im * u[m, 2f]), -cu * (conj(u[m, 2f - 1]) + im * conj(u[m, 2f]))
-        for r in 1:multiplicity(ws)
-            kp, km = kpos(ws, r, m)
-            W[kp, f], W[km, f] = ω3[r] * cp, ω3[r] * cm
+        for f in 1:nf
+            cp, cm = cu * (u[m, 2f - 1] + im * u[m, 2f]), -cu * (conj(u[m, 2f - 1]) + im * conj(u[m, 2f]))
+            for r in 1:mult
+                p, q = mode_positions(kp, km, r, m)
+                W[p, f], W[q, f] = ω3[r] * cp, ω3[r] * cm
+            end
         end
     end
+    before_fft(ws)
     return mul!(D, pB, W)
 end
 
@@ -175,12 +228,14 @@ overwrites). For the dilation and the rotation of a field with the amplitudes `u
 `u[:, 2f] / L` (reference, Conventions). Returns a new array.
 """
 function scalar_to_grid!(ws::AbstractWorkspace, c::AbstractVector, moire::MoireGeometry)
-    (; W, D, pB) = ws
-    length(c) == length(moire.g) || throw(DimensionMismatch("one coefficient per mode: got $(length(c)) for $(length(moire.g)) modes"))
+    (; W, D, pB, kp, km) = ws
+    length(c) == length(moire.g) ||
+        throw(DimensionMismatch("one coefficient per mode: got $(length(c)) for $(length(moire.g)) modes"))
     for m in eachindex(c), r in 1:multiplicity(ws)
-        kp, km = kpos(ws, r, m)
-        W[kp, 1], W[km, 1] = c[m], conj(c[m])
+        p, q = mode_positions(kp, km, r, m)
+        W[p, 1], W[q, 1] = c[m], conj(c[m])
     end
+    before_fft(ws)
     mul!(D, pB, W)
     return real.(view(D, :, :, 1))
 end
@@ -223,15 +278,18 @@ per mode (C3: per star, the gradient of one of its modes) from the forces ``\\pa
 V/\\partial u_y`` on each field in `ws.D`, by one FFT in place. The adjoint of `to_grid!`.
 """
 function from_grid!(dVdu::AbstractMatrix, ws::AbstractWorkspace, moire::MoireGeometry)
-    (; D, pF, nf) = ws
+    (; D, pF, nf, kp, km) = ws
     (; g, invdotgg) = moire
     N2 = length(ws.ϕ0) # number of grid points
+    before_fft(ws)
     pF * D
-    for f in 1:nf, m in eachindex(g)
-        kp, km = kpos(ws, 1, m)
-        Fp, Fm = conj(g[m]) * D[kp, f], g[m] * conj(D[km, f])
-        dVdu[m, 2f - 1] = im * (Fp + Fm) * invdotgg[m] / N2
-        dVdu[m, 2f] = (Fp - Fm) * invdotgg[m] / N2
+    @batch for m in eachindex(g)
+        p, q = mode_positions(kp, km, 1, m)
+        for f in 1:nf
+            Fp, Fm = conj(g[m]) * D[p, f], g[m] * conj(D[q, f])
+            dVdu[m, 2f - 1] = im * (Fp + Fm) * invdotgg[m] / N2
+            dVdu[m, 2f] = (Fp - Fm) * invdotgg[m] / N2
+        end
     end
     return dVdu
 end
@@ -243,12 +301,12 @@ end
 
 Stacking energy ⟨V⟩ on the grid and, unless `dVdu === nothing`, its gradient `dVdu` = ∂⟨V⟩/∂(Re u) + i ∂⟨V⟩/∂(Im u)
 per mode, from the local energy `f(ϕ0, u_1, …, u_nf) -> (V, ∂V/∂u_1, …, ∂V/∂u_nf)` at each grid point (2-vectors:
-the rigid disregistry ϕ0 and the fields u_f). The grid points are shared out between the threads, so `f` must not write
-to shared state. WorkspaceC3 evaluates f on one point per C3 orbit (reference).
+the rigid disregistry ϕ0 and the fields u_f), e.g. `Interface(V)` for a bilayer. The grid points are shared out between
+the threads, so `f` must not write to shared state. WorkspaceC3 evaluates f on one point per C3 orbit (reference).
 """
 function stacking_energy!(f::F, dVdu, u, moire, ws::AbstractWorkspace) where {F}
     D = to_grid!(ws, u, moire)
-    E = _stacking_energy!(f, D, ws, Val(ws.nf))   # Val: the number of fields is known when compiling the loop
+    E = _stacking_energy!(f, D, ws, Val(ws.nf))::Float64   # Val: the number of fields is known when compiling the loop
     dVdu === nothing || from_grid!(dVdu, ws, moire)
     return E / length(ws.ϕ0)
 end
@@ -269,33 +327,6 @@ function _stacking_energy!(f::F, D, ws::WorkspaceC3, nf::Val) where {F}
     E = 0.0
     @batch reduction = ((+, E),) for k in axes(orb, 2)
         E += orbit_energy!(f, D, ϕ0, orb, k, N2, nf)
-    end
-    return E
-end
-
-# one field: the two loops above with their bodies written out, 5 to 15% faster with threads than with point_energy!
-# and orbit_energy!, which are faster for two fields (tests with two threads)
-function _stacking_energy!(f::F, D, ws::Workspace, nf::Val{1}) where {F}
-    N2, ϕ0 = length(ws.ϕ0), ws.ϕ0
-    E = 0.0
-    @batch reduction = ((+, E),) for p in 1:N2
-        v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
-        D[p] = z[1]
-        E += v
-    end
-    return E
-end
-
-function _stacking_energy!(f::F, D, ws::WorkspaceC3, nf::Val{1}) where {F}
-    N2, ϕ0, orb = length(ws.ϕ0), ws.ϕ0, ws.orb
-    E = 0.0
-    @batch reduction = ((+, E),) for k in axes(orb, 2)
-        p = orb[1, k]
-        v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
-        for r in 3:-1:1                                 # r = 1 last, for a C3-invariant point
-            D[orb[r, k]] = ω3[r] * z[1]
-        end
-        E += (orb[2, k] == p ? 1 : 3) * v               # a C3-invariant point is an orbit of its own
     end
     return E
 end
