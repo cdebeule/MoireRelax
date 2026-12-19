@@ -183,7 +183,7 @@ end
         E1 = stacking_energy!(f, d1, u, moire, ws1)
         wss = [WS(12, 1; flags, fft_threads = 2) for _ in 1:4]
         runs = [Threads.@spawn begin
-                    d = similar(u)
+                    local d = similar(u)    # local: one buffer per task
                     all(isapprox(stacking_energy!(f, d, u, moire, ws), E1; rtol = 1e-12) && isapprox(d, d1; rtol = 1e-12)
                         for _ in 1:100)
                 end for ws in wss]
