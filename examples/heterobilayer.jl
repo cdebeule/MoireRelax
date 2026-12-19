@@ -1,7 +1,8 @@
 # Graphene on hBN, a heterobilayer: two different layers with a lattice mismatch, relaxed with C3 symmetry from 2° down to
-# no twist. As the moiré grows, the layers strain locally to match each other in commensurate domains, separated by
-# walls that take up the mismatch. The script prints, for each angle, the energies and the typical relative dilation of
-# the layers, and draws the stacking energy and the relative dilation at the smallest angle.
+# no twist. The sine terms of its stacking potential make one stacking much lower than all others, and as the moiré
+# grows, the layers strain toward each other around it, taking up most of the mismatch there, while the rest of the cell
+# takes up the remainder. The script prints, for each angle, the energies and the relative dilation of the layers at the
+# lowest stacking, and draws the stacking energy and the relative dilation at the smallest angle.
 # Run from the repository root with `julia -t auto --project=examples examples/heterobilayer.jl`. The figure is written
 # to output/heterobilayer_<θ>.png and the data to output/heterobilayer.txt.
 
@@ -29,12 +30,15 @@ function relax_angles(θs; N_shell = 30)
         prev = max(1, length(sols) - 2):length(sols)
         res = relax_moire(potential!, K, C, moire, ws; u0 = extrapolate(θ, θs[prev], sols[prev]),
                           label = @sprintf("θ = %.2f°  L = %5.1f nm", θ, moire.L * a_nm))
-        # the relative dilation ∇⋅u of the layers on the grid: its median is its value in the domains
+        # on the grid: V at the relaxed stacking ϕ0 + u, and the relative dilation ∇⋅u of the layers
+        D = to_grid!(ws, res.u, moire)
+        Vr = [first(V(ϕ0 + SA[real(w), imag(w)])) for (ϕ0, w) in zip(ws.ϕ0, view(D, :, :, 1))]
         dil = real.(scalar_to_grid!(ws, res.u[:, 1] ./ moire.L, moire))
-        @printf("    relative dilation of the layers: %+.2f%% in the domains (median), from %+.2f%% to %+.2f%%\n",
-                100 * sort(vec(dil))[end ÷ 2], 100 * minimum(dil), 100 * maximum(dil))
+        dil_low = dil[argmin(Vr)]                       # at the lowest stacking
+        @printf("    relative dilation of the layers: %+.2f%% at the lowest stacking (mismatch %.2f%%), up to %+.2f%%\n",
+                100dil_low, 100ϵ0, 100 * maximum(dil))
         push!(sols, res.u)
-        push!(results, (; θ, L = moire.L, E_el = res.E_el, E_V = res.E_V, median_dilation = sort(vec(dil))[end ÷ 2]))
+        push!(results, (; θ, L = moire.L, E_el = res.E_el, E_V = res.E_V, dil_low))
     end
     return sols, results
 end
@@ -54,9 +58,10 @@ end
 sols, results = relax_angles(θs)
 out = mkpath("output")
 open(joinpath(out, "heterobilayer.txt"), "w") do io
-    println(io, "# hBN on graphene, mismatch $ϵ0: theta (deg), L (a), E_el, E_V (meV per monolayer cell), median of div u")
+    println(io, "# hBN on graphene, mismatch $ϵ0: theta (deg), L (a), E_el, E_V (meV per monolayer cell), ",
+            "div u at the lowest stacking")
     for r in results
-        println(io, join((r.θ, r.L, r.E_el, r.E_V, r.median_dilation), " "))
+        println(io, join((r.θ, r.L, r.E_el, r.E_V, r.dil_low), " "))
     end
 end
 
