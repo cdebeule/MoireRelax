@@ -52,7 +52,7 @@ moire, Vxy, uxy, twistxy = relaxed_fields(θ, sols[end], xs, ys)
 
 # labels as LaTeX strings: the parts between $ are math, the rest text (Makie renders both with MathTeXEngine)
 fig = Figure(size = (1500, 520), fontsize = 16)
-lim = (-1.1, 1.1, -1.1, 1.1)                            # the heatmaps fill the axes (the arrows at the edge are clipped)
+lim = (-1.1, 1.1, -1.1, 1.1)                            # the heatmaps fill the axes (arrows at the edge are clipped)
 labels = (xlabelsize = 21, ylabelsize = 21, xticklabelsize = 17, yticklabelsize = 17, titlesize = 20)
 ax1 = Axis(fig[1, 1]; title = L"stacking energy $V[\mathbf{\phi}(\mathbf{r})]$", xlabel = L"x / L", ylabel = L"y / L",
            limits = lim, labels...)

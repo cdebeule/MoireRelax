@@ -72,12 +72,19 @@ end
 res, D = relax_twisted_bilayer(1.0, V, λ, μ)
 ```
 
+![Relaxed twisted bilayer graphene at 0.6°: stacking energy, displacement and local twist angle](docs/assets/bilayer.png)
+
+*Twisted bilayer graphene at 0.6°, relaxed by `examples/bilayer.jl`: the stacking energy at the relaxed stacking, the
+relative displacement of the layers, and the local twist angle, with one moiré cell (dashed) and its AA, AB and BA
+stackings. The AB and BA domains grow at the expense of AA, and the twist concentrates at the AA points.*
+
 This prints the elastic and stacking energies (`E_el = 1.219` and `E_V = -2.738` meV per monolayer cell) and returns
-`res.u`, the Fourier amplitudes of the relative displacement of the layers, and `D`, the displacement on the grid. The
-relaxation takes about a millisecond once compiled, and one at 400 shells (an 810 × 810 grid, for twist angles down to
-0.01°) about 0.1 s with 8 threads on a desktop computer. The work is in a function because Julia compiles functions,
-while code at the top level of a script runs several times slower; [`examples/readme.jl`](examples/readme.jl) is this
-example as a script.
+`res.u`, the Fourier amplitudes of the relative displacement of the layers, and `D`, the displacement on the grid. On a
+desktop computer, `using MoireRelax` takes 0.3 s, the first call 0.03 s and later ones about 1 ms, and a relaxation at
+400 shells (an 810 × 810 grid, for twist angles down to 0.01°) takes 0.1 s with 8 threads. `StackingPotential` stores
+its coefficients with a concrete type, so the stacking energy is evaluated as fast at the top level of a script as in a
+function, while a closure over a global vector of coefficients took 5.7 times as long.
+[`examples/readme.jl`](examples/readme.jl) is this example as a script.
 
 The parameters: λ + μ = 69518 and μ = 47352 meV per monolayer cell are the 2D bulk and shear moduli of graphene of Ref.
 [4], and the coefficients of the stacking potential are half of theirs, because the D3 form of the package
@@ -144,7 +151,8 @@ The reconstruction these theories describe has been imaged, e.g., in
 *Atomic reconstruction in twisted bilayers of transition metal dichalcogenides*,
 [Nat. Nanotechnol. **15**, 592](https://doi.org/10.1038/s41565-020-0682-9) (2020).
 
-A paper on the package itself is in preparation; how to cite it will be added here.
+A paper on the package itself is in preparation. Until then, `CITATION.cff` gives the paper to cite, Ref. [1]; GitHub
+shows it as BibTeX under "Cite this repository".
 
 ## License
 

@@ -26,16 +26,18 @@ grids of at least 180 points per direction use up to 8 of them ([Workspaces](#wo
 sandbox that lets a process use fewer CPUs than the computer has, start Julia with that many threads: more threads than
 CPUs slow the evaluation down.
 
-Put the work of a script in functions. Julia compiles a function for the types of its arguments, while code at the top
-level of a script works with global variables of unknown type: the evaluation of the stacking energy of the
-[Example](#example) took 5.7 times as long at the top level as in a function, on one thread. Where a function is not
-practical, `const` globals and the callable `StackingPotential` avoid most of the loss.
+Put the work of a script in functions, as the examples do: Julia compiles a function for the types of its arguments,
+while code at the top level of a script works with global variables of unknown type. The stacking energy of the README
+example is evaluated as fast at the top level as in a function with `Interface(V)` of a `StackingPotential`, which
+stores its coefficients with a concrete type, but took 5.7 times as long (on one thread) with a closure over a global
+vector of coefficients, `(ϕ0, w) -> VdV_fast(ϕ0 + w, P...)`.
 
-At the first `using MoireRelax` (and again after a change of its files), Julia compiles the package, about 35 s, with
-a workload that runs the solvers ([Precompilation](#precompilation)). Later runs load the compiled code:
-`using MoireRelax` takes about 1 s and the first `relax_moire` about 1 s, most of it for the script's own
-`potential!`, which is still compiled in each run. In an interactive session, `using Revise` before `using MoireRelax`
-applies changes of the files without restarting Julia.
+At the first `using MoireRelax` (and again after a change of its files), Julia compiles the package, about 7 s on a
+desktop computer, with a workload that runs the solvers ([Precompilation](#precompilation)). Later runs load the
+compiled code: `using MoireRelax` takes about 0.3 s, and the first relaxation of the README example 0.03 s, since the
+workload has compiled the stacking energy of an `Interface`; a `potential!` of another form is compiled at its first
+call in each run, which takes a few tenths of a second. In an interactive session, `using Revise` before `using
+MoireRelax` applies changes of the files without restarting Julia.
 
 ### Example
 
@@ -183,15 +185,15 @@ size (of 63 to 810 points), and the FFTs are 1.3 to 2 times faster, which pays f
 especially with few threads; two runs can then differ at the level of $10^{-16}$. `fft_threads` sets the threads of the
 two FFT plans: by default, Julia's threads up to 8 on grids of at least 180 points per direction, and one thread on
 smaller grids, where threaded FFTs were often slower than serial ones. On the test machine (16 cores, in a sandbox),
-FFTs with more than 8 threads were much slower than with 8. Polyester's worker tasks, which run the threaded loops, keep spinning for
-a while after a loop and hold the threads that FFTW's tasks need, so the workspace puts them to sleep
+FFTs with more than 8 threads were much slower than with 8. Polyester's worker tasks, which run the threaded loops, keep
+spinning for a while after a loop and hold the threads that FFTW's tasks need, so the workspace puts them to sleep
 (`ThreadingUtilities.sleep_all_tasks()`) before each threaded FFT; without it, threaded FFTs gave no speedup.
 
-Scripts use the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid disregistry $s_1 a_1 + s_2 a_2$
-on the grid), `ws.fft_threads` and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`, `ws.D`), which every `to_grid!`, `from_grid!` and
-`stacking_energy!` overwrites: use one workspace per concurrent relaxation, and read `ws.D` right after `to_grid!`.
-The arguments are checked (`N_shell` and `nf` at least 1, a grid large enough for the modes, a supercell only without
-symmetry), with an `ArgumentError` otherwise.
+Scripts use the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid disregistry $s_1 a_1 + s_2 a_2$ on
+the grid), `ws.fft_threads` and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`, `ws.D`), which every
+`to_grid!`, `from_grid!` and `stacking_energy!` overwrites: use one workspace per concurrent relaxation, and read `ws.D`
+right after `to_grid!`. The arguments are checked (`N_shell` and `nf` at least 1, a grid large enough for the modes, a
+supercell only without symmetry), with an `ArgumentError` otherwise.
 
 `to_grid!(ws, u, moire)` returns $u_x + i u_y$ of each field on the grid (the array `ws.D`, $N \times N \times n_f$),
 and `from_grid!(dVdu, ws, moire)` turns the forces in `ws.D` into the gradient per mode.
@@ -526,7 +528,7 @@ supercells with more than one field.
 - The workload runs in PrecompileTools' `@compile_workload`: only while the package is precompiled (loading it without
   precompilation, e.g. `julia --compiled-modules=no`, does not run it), and it caches all the code compiled meanwhile,
   also that of other packages reached by runtime dispatch (Optim's internals), which a plain call of the workload does
-  not cache. That takes the first `relax_moire` of a script from 2.5 to 0.9 s.
+  not cache. That takes the first `relax_moire` of a script from 2.5 s to a few tenths of a second.
 - `relax_moire` calls the solvers through `invokelatest`, a call that inference does not follow, so that only the
   solver in use is compiled.
 - The LBFGS objective `LBFGSObjective` holds the model's `potential!` as a field of type `Any`, so that the solver is

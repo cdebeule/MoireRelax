@@ -67,8 +67,8 @@ fig = Figure(size = (1150, 480), fontsize = 16)
 ax1 = Axis(fig[1, 1]; title = L"rotation, one amplitude per star $\mathbf{g}$", xlabel,
            ylabel = L"$u_\perp = L (\hat{z} \cdot \nabla \times \mathbf{u})_\mathbf{g}$",
            yticks = ([0, 1/3, 2/3], [L"0", L"1/3", L"2/3"]), labels...)
-ax2 = Axis(fig[1, 2]; title = L"\text{dilation}", xlabel, ylabel = L"$u_\parallel = L (\nabla \cdot \mathbf{u})_\mathbf{g}$",
-           labels...)
+ax2 = Axis(fig[1, 2]; title = L"\text{dilation}", xlabel,
+           ylabel = L"$u_\parallel = L (\nabla \cdot \mathbf{u})_\mathbf{g}$", labels...)
 hlines!(ax1, [2 / 3]; color = :gray, linestyle = :dash)
 for k in 1:nstar
     n1, n2 = bvecs[1, k], bvecs[2, k]
