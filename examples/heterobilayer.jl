@@ -1,5 +1,5 @@
-# Graphene on hBN, a heterobilayer: two different layers with a lattice mismatch, relaxed with C3 symmetry from 2° down to
-# no twist. The sine terms of its stacking potential make one stacking much lower than all others, and as the moiré
+# Graphene on hBN, a heterobilayer: two different layers with a lattice mismatch, relaxed with C3 symmetry from 2° down
+# to no twist. The sine terms of its stacking potential make one stacking much lower than all others, and as the moiré
 # grows, the layers strain toward each other around it, taking up most of the mismatch there, while the rest of the cell
 # takes up the remainder. The script prints, for each angle, the energies and the relative dilation of the layers at the
 # lowest stacking, and draws the stacking energy and the relative dilation at the smallest angle.
@@ -22,7 +22,7 @@ const a_nm = 0.248                                      # the length unit in nm
 function relax_angles(θs; N_shell = 30)
     ws = WorkspaceC3(N_shell, 1)                        # one field, u = u1 - u2
     K = layer_compliances(λ1, μ1) + layer_compliances(λ2, μ2)   # compliances of u: the two layers in series
-    C = fill(stiffness(V), 1, 1)                        # curvature of V at its lowest stacking: preconditions the solver
+    C = fill(stiffness(V), 1, 1)                        # curvature of V at its lowest stacking, for the solver
     sols, results = Matrix{ComplexF64}[], NamedTuple[]
     for θ in θs
         moire = MoireGeometry(moire_matrix(θ, ϵ0), ws)
@@ -35,7 +35,7 @@ function relax_angles(θs; N_shell = 30)
         Vr = [first(V(ϕ0 + SA[real(w), imag(w)])) for (ϕ0, w) in zip(ws.ϕ0, view(D, :, :, 1))]
         dil = real.(scalar_to_grid!(ws, res.u[:, 1] ./ moire.L, moire))
         dil_low = dil[argmin(Vr)]                       # at the lowest stacking
-        @printf("    relative dilation of the layers: %+.2f%% at the lowest stacking (mismatch %.2f%%), up to %+.2f%%\n",
+        @printf("    relative dilation: %+.2f%% at the lowest stacking (mismatch %.2f%%), up to %+.2f%%\n",
                 100dil_low, 100ϵ0, 100 * maximum(dil))
         push!(sols, res.u)
         push!(results, (; θ, L = moire.L, E_el = res.E_el, E_V = res.E_V, dil_low))
@@ -90,7 +90,7 @@ end
 for c in (1, 3)
     colsize!(fig.layout, c, Aspect(1, 1.0))
 end
-θstr, Lstr = @sprintf("%.2f", θ), @sprintf("%.1f", moire.L * a_nm)
+θstr, Lstr = @sprintf("%g", θ), @sprintf("%.1f", moire.L * a_nm)      # θ = 0°, not 0.00°
 Label(fig[0, 1:4], L"hBN on graphene, $\theta = %$θstr^\circ$, $L = %$Lstr$ nm"; fontsize = 22, tellwidth = false)
 resize_to_layout!(fig)
 file = joinpath(out, @sprintf("heterobilayer_%.2f.png", θ))
