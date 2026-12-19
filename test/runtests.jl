@@ -448,7 +448,8 @@ end
         stacking_energy!(f, dVdu, u, moire, ws)
         du = 1e-5randn(ComplexF64, size(u))
         @test 2multiplicity(ws) * real(sum(conj(dVdu) .* du)) ≈
-              stacking_energy!(f, nothing, u + du, moire, ws) - stacking_energy!(f, nothing, u - du, moire, ws) atol = 1e-12
+              stacking_energy!(f, nothing, u + du, moire, ws) -
+              stacking_energy!(f, nothing, u - du, moire, ws) atol = 1e-12
     end
     # minimize_lbfgs runs the iterations of Optim's LBFGS (Optim itself runs them when given a keyword of Optim.Options)
     ws = Workspace(10, 1; flags)

@@ -2,7 +2,9 @@
 
 ## 0.2.1
 
-Faster grid loops and LBFGS, the same results (from pull request #13, on 0.2):
+Faster grid loops and LBFGS, the same results (from pull request #13, on 0.2). A 400-shell relaxation of twisted
+bilayer graphene takes about 30% less time with 8 threads and 20% less with one (on the test computer of the
+reference):
 
 - `sincos2pi`: the sine and cosine of $2\pi s$ without branches (an exact reduction of $s$ and openlibm's kernels,
   within 2 ulp), used by `harmonics`, so that the grid loops of `stacking_energy!` vectorize

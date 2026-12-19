@@ -322,7 +322,7 @@ function stacking_energy!(f::F, dVdu, u, moire, ws::Union{Workspace,WorkspaceC3}
 end
 
 # The grid loops run over nchunks(n) chunks of consecutive points (or C3 orbits), shared out between the threads; each
-# is a @simd ivdep loop, which the compiler vectorizes when the local energy has no branches (reference, Stacking energy)
+# is a @simd ivdep loop, which the compiler vectorizes if the local energy has no branches (reference, Stacking energy)
 const CHUNK = 512                                       # the most points of a chunk
 nchunks(n) = max(cld(n, CHUNK), min(Threads.nthreads(), cld(n, 64)))   # also one per thread, while chunks have ≥ 64
 chunk(c, nc, n) = (l = cld(n, nc); (c - 1) * l + 1:min(c * l, n))      # the points of chunk c of nc

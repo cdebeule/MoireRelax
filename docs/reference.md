@@ -98,8 +98,8 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 
 - lengths in $a$ (the lattice constant, or the mean one of two materials), energies in meV per monolayer cell
 - the cell: the relaxation is periodic with the moiré cell (or with a supercell of it), so the displacement fields are
-  Fourier series in the reciprocal vectors of the cell, cut off at `N_shell` shells, and all averages $\langle \cdot \rangle$
-  are over the cell; energies are given per monolayer cell, so they compare between cells
+  Fourier series in the reciprocal vectors of the cell, cut off at `N_shell` shells, and all averages
+  $\langle \cdot \rangle$ are over the cell; energies are given per monolayer cell, so they compare between cells
 - the lattice: the monolayer lattice is a type (`Lattice`) that the workspace carries (`ws.lattice`), and everything
   that depends on it, the lattice and reciprocal vectors (`lattice_vectors`, `reciprocal_vectors`), the cell area
   (`cell_area`), the shells of the reciprocal vectors and the rotation of `WorkspaceC3`, asks the lattice; the rest of
@@ -126,11 +126,12 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 ## Geometry and stacking potential
 
 The lattice vectors of `Hexagonal()` are $a_1 = (-1/2, \sqrt{3}/2)$ and $a_2 = (-1, 0)$ (zigzag along $x$), and its
-reciprocal vectors $b_1 = (0, 4\pi/\sqrt{3})$ and $b_2 = (-2\pi, -2\pi/\sqrt{3})$, with $b_i \cdot a_j = 2\pi \delta_{ij}$
-(`lattice_vectors`, `reciprocal_vectors`; also the constants `a1`, `a2`, `b1`, `b2`); the area of the cell is
-$A_\mathrm{cell} = \sqrt{3}/2$ (`cell_area`, `Acell`). The lattice also defines the shells of its reciprocal vectors,
-shell $s$ having $\max(|n_1|, |n_2|, |n_1 - n_2|) = s$ (`shell`), their list by shell (`cell_wavevectors`), and the
-rotation by $2\pi/3$ in the basis $a_1, a_2$ (`rotation`; `reciprocal_rotation` in the basis $b_1, b_2$).
+reciprocal vectors $b_1 = (0, 4\pi/\sqrt{3})$ and $b_2 = (-2\pi, -2\pi/\sqrt{3})$, with
+$b_i \cdot a_j = 2\pi \delta_{ij}$ (`lattice_vectors`, `reciprocal_vectors`; also the constants `a1`, `a2`, `b1`, `b2`);
+the area of the cell is $A_\mathrm{cell} = \sqrt{3}/2$ (`cell_area`, `Acell`). The lattice also defines the shells of
+its reciprocal vectors, shell $s$ having $\max(|n_1|, |n_2|, |n_1 - n_2|) = s$ (`shell`), their list by shell
+(`cell_wavevectors`), and the rotation by $2\pi/3$ in the basis $a_1, a_2$ (`rotation`; `reciprocal_rotation` in the
+basis $b_1, b_2$).
 
 The moiré follows from the relative deformation $M$ of two layers: the rigid disregistry is $\phi_0 = M r$. For a twist
 $\theta$ and an isotropic lattice mismatch $\epsilon_0$ (`moire_matrix(θ, ϵ0)`, angles in degrees),
@@ -155,17 +156,18 @@ $c_3 = \operatorname{Re} V_3$, $p_1 = \operatorname{Im} V_1$, $p_3 = \operatorna
 
 - `VdV_fast(ϕ, c1, c2, c3, p1, p3)`: $V$ and its gradient at $\phi$; pass the coefficients as a static vector `P`
   (`VdV_fast(ϕ, P...)`). It is `series(harmonics(ϕ), c...)`: `harmonics` gives the sines and cosines of the three
-  stars once, which several series at the same $\phi$ can share ([Building on MoireRelax](#building-on-moirerelax)). The two that are computed, $\sin$ and $\cos$ of
-  $b_i \cdot \phi = 2\pi s_i$ with $s$ the cell coordinates of $\phi$, come from `sincos2pi(s)`, which reduces $s$
-  exactly and has no branches (within 2 ulp of the exact values), so that a grid loop that calls `VdV_fast` is
-  vectorized; the other harmonics follow by the addition theorems
+  stars once, which several series at the same $\phi$ can share ([Building on MoireRelax](#building-on-moirerelax)). The
+  two that are computed, $\sin$ and $\cos$ of $b_i \cdot \phi = 2\pi s_i$ with $s$ the cell coordinates of $\phi$, come
+  from `sincos2pi(s)`, which reduces $s$ exactly and has no branches (within 2 ulp of the exact values), so that a grid
+  loop that calls `VdV_fast` is vectorized; the other harmonics follow by the addition theorems
 - `StackingPotential(c1, c2, c3, p1, p3)` or `StackingPotential(Vg)`: the potential as a callable, `V(ϕ)` $\to$
   $(V, \nabla V)$, which holds its coefficients as a tuple, so that the call is type stable wherever it is made, also
   at the top level of a script; the functions below take it in place of `Vg`. `Interface(V)` is the stacking energy
   of an interface at the local stacking, `(ϕ0, u) -> V(ϕ0 + u)`, the function `f` of `stacking_energy!` for a bilayer
   ([Stacking energy on the grid](#stacking-energy-on-the-grid))
-- `hessian(Vg, ϕ)`: the Hessian of $V$ at $\phi$, analytic, $-\sum_G 2\operatorname{Re}(V_G e^{iG\cdot\phi})\,GG^\mathsf{T}$
-  over the three stars (a step `h` of finite differences is accepted and ignored)
+- `hessian(Vg, ϕ)`: the Hessian of $V$ at $\phi$, analytic,
+  $-\sum_G 2\operatorname{Re}(V_G e^{iG\cdot\phi})\,GG^\mathsf{T}$ over the three stars (a step `h` of finite
+  differences is accepted and ignored)
 - `curvature(Vg, ϕ)`: the interface stiffness $k = \operatorname{tr}(\nabla \nabla V)/2$ (meV/cell/$a^2$), the mean
   curvature of $V$ at $\phi$ (warns if $V$ is not convex there)
 - `minimum_stacking(Vg, ws)`: the lowest stacking, from the lowest grid point refined by Newton steps;
@@ -180,7 +182,8 @@ $c_3 = \operatorname{Re} V_3$, $p_1 = \operatorname{Im} V_1$, $p_3 = \operatorna
 
 ## Workspaces
 
-`Workspace(N_shell, nf, N = 0; lattice = Hexagonal(), S = nothing, pad = 1, flags = FFTW.ESTIMATE, fft_threads = nothing)`
+`Workspace(N_shell, nf, N = 0; lattice = Hexagonal(), S = nothing, pad = 1, flags = FFTW.ESTIMATE,
+fft_threads = nothing)`
 holds the modes of `N_shell` shells of the lattice and an $N \times N$ grid for `nf` fields (with a supercell `S`:
 [Supercells](#supercells)). Without `N`, the grid is the smallest FFT-friendly size
 $\ge \mathrm{pad} (2 N_\mathrm{shell} + 1)$: `pad = 1` is the minimal grid. It is enough when the shells resolve the
@@ -249,11 +252,11 @@ C3 symmetry requires $M$ = scaling × rotation (twist and isotropic mismatch), w
 amplitude is shared by the three modes of its star (`multiplicity(ws) = 3`): the elastic energy counts it three times,
 and the derivative of $\langle V \rangle$ with respect to it is 3 times the per-mode gradient from `from_grid!`.
 
-`grid_orbits(lattice, N)` returns the C3 orbits of the $N \times N$ grid: `orb[r, k]` is the linear index of $R^{r-1} p_k$, with
-$p_k$ the first point of orbit $k$ and $R: (i_1, i_2) \mapsto (-i_1 - i_2, i_1) \bmod N$ the rotation by $2\pi/3$ of
-$s_1 a_1 + s_2 a_2$ (`rotation(lattice)`). The points that $R$ leaves fixed (the origin, and $(N/3, N/3)$ and $(2N/3, 2N/3)$ when 3 divides
-$N$) are orbits of one point, whose index appears three times in their column of `orb`. `stacking_energy!` counts them
-once and keeps their unrotated force.
+`grid_orbits(lattice, N)` returns the C3 orbits of the $N \times N$ grid: `orb[r, k]` is the linear index of
+$R^{r-1} p_k$, with $p_k$ the first point of orbit $k$ and $R: (i_1, i_2) \mapsto (-i_1 - i_2, i_1) \bmod N$ the
+rotation by $2\pi/3$ of $s_1 a_1 + s_2 a_2$ (`rotation(lattice)`). The points that $R$ leaves fixed (the origin, and
+$(N/3, N/3)$ and $(2N/3, 2N/3)$ when 3 divides $N$) are orbits of one point, whose index appears three times in their
+column of `orb`. `stacking_energy!` counts them once and keeps their unrotated force.
 
 ### Stacking energy on the grid
 
@@ -295,25 +298,27 @@ function potential!(dVdu, u, moire, ws, P1, P2, δ, n::Integer)
 end
 ```
 
-A layer-by-layer loop over a variable number of fields takes them as `ϕ0, ul...`. The local
-energy is inlined into the grid loop, so it runs as fast as a hand-written loop, and when it has no branches (as
-`VdV_fast`) the compiler vectorizes the loop across points: the loop of a bilayer ran twice as fast as with Base's
-`sincos`. A branch (`if`, `? :`, a call that is not inlined) keeps the loop scalar, which is correct but slower. The
-parameters it captures are best static vectors, numbers or tuples (a tuple of the stacking vectors was up to 15% faster
-than a `Vector`). It must not write to shared state, since the grid points are shared out between the threads.
+A layer-by-layer loop over a variable number of fields takes them as `ϕ0, ul...`. The local energy is inlined into
+the grid loop, so it runs as fast as a hand-written loop, and when it has no branches (as `VdV_fast`) the compiler
+vectorizes the loop across points, 8 at a time on the test computer (AVX-512). The grid loop of a bilayer at 400 shells
+took 1.75 ms on one thread and 0.23 ms on 8, against 4.25 and 0.59 ms with Base's `sincos`, which branches. A branch
+(`if`, `? :`, a call that is not inlined) keeps the loop scalar, which is correct but slower; in a scalar loop,
+`sincos2pi` gains nothing (on one thread it was 7% slower than Base's `sincos`). The parameters the local energy
+captures are best static vectors, numbers or tuples (a tuple of the stacking vectors was up to 15% faster than a
+`Vector`). It must not write to shared state, since the grid points are shared out between the threads.
 
 ## Supercells
 
 A supercell of the moiré cell lets the relaxation break the moiré translations, e.g. stripes of doubled period.
-`Workspace(N_shell, nf, N = 0; S)` takes it as the integer matrix $S$ whose columns are the supercell vectors in units of
-the moiré lattice vectors $L_1 = M^{-1} a_1$, $L_2 = M^{-1} a_2$ (60° apart): $A_j = S_{1j} L_1 + S_{2j} L_2$, and
+`Workspace(N_shell, nf, N = 0; S)` takes it as the integer matrix $S$ whose columns are the supercell vectors in units
+of the moiré lattice vectors $L_1 = M^{-1} a_1$, $L_2 = M^{-1} a_2$ (60° apart): $A_j = S_{1j} L_1 + S_{2j} L_2$, and
 $\det S$ is the number of moiré cells. `S = nothing` (the default) is the moiré cell as before.
 
 - Modes: the reciprocal vectors of the supercell are $x_1 g_1 + x_2 g_2$, with $g_i = M^\mathsf{T} b_i$ the moiré
   reciprocal vectors and $x = S^{-\mathsf{T}} m$ for integers $m$: the moiré reciprocal vectors ($x$ integer) and the
-  fractional ones between them. `ws.bvecs` holds $x$ (floats), one of each $\pm g$, all those within `N_shell` shells of the moiré reciprocal
-  lattice (the resolution of the moiré cell), ordered by shell (`supercell_wavevectors(lattice, S, N_shell)` returns $m$
-  and $x$).
+  fractional ones between them. `ws.bvecs` holds $x$ (floats), one of each $\pm g$, all those within `N_shell` shells of
+  the moiré reciprocal lattice (the resolution of the moiré cell), ordered by shell
+  (`supercell_wavevectors(lattice, S, N_shell)` returns $m$ and $x$).
 - Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size
   $\ge \mathrm{pad}(2 \max |m_i| + 1)$ (`ws.N = (N1, N2)`, as for every workspace; one `N` gives $N \times N$). At the
   grid point $t$ (supercell coordinates), the moiré coordinates are $s = S t$ and the rigid disregistry
@@ -480,11 +485,12 @@ another order, e.g. another supercell, would give wrong energies). `potential!` 
 
 LBFGS in $u = S x$ (`precond`). Keywords: `rtol = 1e-6` (gradient tolerance, relative to the size of the solution),
 `max_iter = 300`, `m = 5` (history) and `atol = nothing` (absolute gradient tolerance in the variables $x$; if given,
-it replaces `rtol`). `converged` is the gradient criterion (`Optim.g_converged`): the solver also stops, as Optim's, when
-the energy stops changing, which then counts as not converged and gives the warning. Further keywords go to
-`Optim.Options` (e.g. `show_trace = true` prints the iterations), and Optim then runs the solver. On the tested relaxations (bilayers and trilayers, moiré cells and
-supercells, 20 to 400 shells), a history of 5 took the same number of iterations as 10 or 20, within one, at a lower
-cost per iteration; the energies agreed to $2 \times 10^{-10}$ meV/cell.
+it replaces `rtol`). `converged` is the gradient criterion (`Optim.g_converged`): the solver also stops, as Optim's,
+when the energy stops changing, which then counts as not converged and gives the warning. Further keywords go to
+`Optim.Options` (e.g. `show_trace = true` prints the iterations), and Optim then runs the solver. On the tested
+relaxations (bilayers and trilayers, moiré cells and supercells, 20 to 400 shells), a history of 5 took the same number
+of iterations as 10 or 20, within one, at a lower cost per iteration; the energies agreed to
+$2 \times 10^{-10}$ meV/cell.
 
 `minimize_lbfgs(fg!, x0; rtol, atol, max_iter, m, kwargs...)` is LBFGS in variables $x$ scaled such that the Hessian
 is $\approx 1$. The gradient tolerance is relative to the size of the solution, estimated by
@@ -496,8 +502,10 @@ The iterations are those of Optim's `LBFGS(; m)` with its defaults, run by a loo
 search of Hager and Zhang from the step 1 (LineSearches, as Optim), the restart along $-\nabla E$ when the direction
 is not a descent or the line search fails (once), the history dropped when $s^\mathsf{T} y = 0$, and Optim's stopping
 rules (the largest gradient component, no change of $x$, no change of $E$ in two steps). It gives the same iterates
-as Optim 2.3 (identical to the last bit in a comparison on 16 relaxations) at less cost per iteration, since Optim
-copies and compares the vectors several times per evaluation: those relaxations ran 7-23% faster. It returns an
+as Optim 2.3, identical to the last bit in 12 relaxations at 1 and 8 threads (small angles, `rtol` down to
+$10^{-14}$, `atol`, `max_iter = 4`, `m = 10`, a supercell, trilayers), at less cost per iteration, since Optim copies
+and compares the vectors several times per evaluation: relaxations at 100 to 400 shells ran 9-11% faster on one
+thread and 27-32% faster on 8, and allocated about 40% less memory. It returns an
 `LBFGSResult` with the fields `minimizer`, `minimum`, `iterations`, `f_calls` (the evaluation at $x_0$ included),
 `g_converged`, `x_converged`, `f_converged`, `g_residual` and `ls_success`, on which Optim's accessors work
 (`Optim.minimizer(res)`, `Optim.minimum(res)`, `Optim.iterations(res)`, `Optim.f_calls(res)`, `Optim.converged(res)`,

@@ -20,7 +20,7 @@ stackings.*
   cells for relaxations that break the moiré periodicity.
 - **Fast.** The displacements are Fourier series, the stacking energy is evaluated on a real-space grid with threaded
   FFTs in between, and preconditioned LBFGS or DIIS minimizes the energy. A 400-shell cell, for twist angles down to
-  0.01°, relaxes in about 0.1 s with 8 threads of a 16-core desktop processor ([Example](#example)).
+  0.01°, relaxes in under 0.1 s with 8 threads of a 16-core desktop processor ([Example](#example)).
 - **Fields in real space.** Displacements, local twist and strain on the grid or at any points, ready to plot.
 
 The method is described in Refs. [1] and [2]. [`docs/reference.md`](docs/reference.md) documents the conventions, the
@@ -81,9 +81,10 @@ This prints the elastic and stacking energies (`E_el = 1.219` and `E_V = -2.738`
 `res.u`, the Fourier amplitudes of the relative displacement of the layers, and `D`, the displacement on the grid. On a
 desktop computer (an AMD Ryzen 9 9950X3D with 16 cores, Linux, Julia 1.13 with 8 threads), `using MoireRelax` takes
 0.3 s, the first call 0.1 s (nearly all of it compiling the script's own function) and later ones under 1 ms, and a
-relaxation at 400 shells (an 810 × 810 grid, for twist angles down to 0.01°) takes 0.1 s. `StackingPotential` stores
-its coefficients with a concrete type, so the stacking energy is evaluated as fast at the top level of a script as in a
-function, while a closure over a global vector of coefficients took 5.7 times as long.
+relaxation at 400 shells (an 810 × 810 grid, for twist angles down to 0.01°) takes 0.09 s, including making its
+workspace. `StackingPotential` stores its coefficients with a concrete type, so the stacking energy is evaluated as fast
+at the top level of a script as in a function, while a closure over a global vector of coefficients took 5.7 times as
+long.
 [`examples/readme.jl`](examples/readme.jl) is this example as a script.
 
 The parameters: λ + μ = 69518 and μ = 47352 meV per monolayer cell are the 2D bulk and shear moduli of graphene of Ref.
