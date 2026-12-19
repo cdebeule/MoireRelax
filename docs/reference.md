@@ -90,7 +90,7 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 | `CHANGELOG.md` | the changes of each version |
 | `CITATION.cff` | how to cite the package (GitHub shows it as BibTeX under "Cite this repository") |
 | `.github/workflows/` | `CI.yml`: the tests on Julia 1.10 and the current release, on Linux, macOS and Windows; `Examples.yml`: the examples |
-| `examples/*.jl` | `readme.jl`: the example of the README; `bilayer.jl`: a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); `bilayer_sweep.jl`: the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; `trilayer.jl`: an alternating-twist trilayer relaxed layer by layer; `custom_model.jl`: the same trilayer in two fields of one's own choice, with a check of the gradient and both solvers; `supercell.jl`: the stability of the relaxed moiré on a supercell of three moiré cells; `heterobilayer.jl`: graphene on hBN, with a lattice mismatch, from 2° down to no twist. `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
+| `examples/*.jl` | `readme.jl`: the example of the README; `bilayer.jl`: a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); `bilayer_sweep.jl`: the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; `trilayer.jl`: an alternating-twist trilayer relaxed layer by layer; `custom_model.jl`: the same trilayer in two fields of one's own choice, with a check of the gradient and both solvers; `supercell.jl`: the stability of the relaxed moiré on a supercell of three moiré cells; `heterobilayer.jl`: graphene on hBN, with a lattice mismatch, from 2° down to no twist; `trilayer_field.jl`: a twisted trilayer (θ, −nθ) of R-stacked MoS2 in a perpendicular field, with its polarization and the sliding of the outer layers, and figures of its local energies and polarization, of the net polarization against the field and of the sliding (`examples/README.md` describes it). `examples/Project.toml` is their environment (CairoMakie, and JLD2 for `trilayer_field.jl`), and they write their figures and data to `output/` |
 | `docs/reference.md` | this document |
 | `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian, `sincos2pi` against BigFloat, the chunked grid loops against a plain loop, the LBFGS of `minimize_lbfgs` against Optim's), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
 
@@ -234,7 +234,8 @@ grid of a workspace and can be brought to any points:
   one coefficient per mode of `moire`, so a C3 solution must first be expanded to its stars.
 
 `examples/bilayer.jl` uses these for the stacking energy, the displacement with its direction and the local twist angle
-of a relaxed bilayer.
+of a relaxed bilayer, and `examples/trilayer_field.jl` for the local stacking, elastic and electric energies and the
+polarization of a trilayer (its strains by differences on the grid).
 
 `make_bvecs(N_shell)` lists the representative b vectors: $(n_1, n_2)$ rotated by $0$, $2\pi/3$, $4\pi/3$; the $6s$
 vectors $\pm g$ of shell $s$ have $\max(|n_1|, |n_2|, |n_1 - n_2|) = s$. The shells come in increasing order, so the
@@ -284,9 +285,10 @@ So one `potential!` serves both workspaces. Two examples:
 # bilayer: one field, u = u1 - u2
 potential!(dVdu, u, moire, ws, P) = stacking_energy!((ϕ0, w) -> VdV_fast(ϕ0 + w, P...), dVdu, u, moire, ws)
 
-# trilayer of identical layers: the twist θ between the layers 1 and 2 (ϕ0) and -nθ between 2 and 3 (n = 1: the
-# alternating twist, n = -1: the helical one), the next-nearest interface (1, 3) with its own potential P2, a fixed
-# shift δ of the outer layers, and two fields, u_a = u1 - u3 and u_s = u1 - 2u2 + u3 (V does not depend on u1 + u2 + u3)
+# trilayer of identical layers (examples/trilayer_field.jl): the twist θ between the layers 1 and 2 (ϕ0) and -nθ
+# between 2 and 3 (n = 1: the alternating twist, n = -1: the helical one), the next-nearest interface (1, 3) with its
+# own potential P2, a fixed shift δ of the outer layers, and two fields, u_a = u1 - u3 and u_s = u1 - 2u2 + u3 (V does
+# not depend on u1 + u2 + u3)
 function potential!(dVdu, u, moire, ws, P1, P2, δ, n::Integer)
     return stacking_energy!(dVdu, u, moire, ws) do ϕ0, ua, us
         ua += δ
