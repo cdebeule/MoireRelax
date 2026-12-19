@@ -50,7 +50,7 @@ The modes of `N_shell` shells of the lattice, one of each pair ±g, and an N × 
 With a supercell `S` (columns: the supercell vectors in units of the moiré lattice vectors), the modes within `N_shell`
 shells of the moiré reciprocal lattice, by shell, and an N1 × N2 grid of the supercell (reference, Supercells).
 `flags` goes to the FFT plans (`FFTW.MEASURE`: faster FFTs, but planning takes a while for each new grid size).
-`fft_threads` sets the threads of the FFTs; by default, all of Julia's threads on grids of at least 180 points per
+`fft_threads` sets the threads of the FFTs; by default, Julia's threads up to 8 on grids of at least 180 points per
 direction and one thread on smaller grids, where threads made the FFTs slower. The fields `lattice`, `nf`, `S`, `bvecs`
 (the reciprocal coordinates of the modes, one per column), `N`, `ϕ0` (the rigid disregistry on the grid) and
 `fft_threads` are part of the interface; the FFT buffers `W` and `D` are owned by the workspace, so use one workspace
@@ -120,9 +120,10 @@ function distinct_positions(Ns, kp, km)
     return true
 end
 
-# the threads of the FFT plans: all of Julia's threads on grids of at least 180 points per direction, else 1 (on
-# smaller grids, threaded FFTs were often slower than serial ones; reference, Workspaces)
-default_fft_threads(Ns) = minimum(Ns) >= 180 ? Threads.nthreads() : 1
+# the threads of the FFT plans: Julia's threads up to 8 on grids of at least 180 points per direction, else 1. On
+# smaller grids, threaded FFTs were often slower than serial ones, and more than 8 FFT threads were much slower on the
+# test machine (reference, Workspaces); pass fft_threads to choose
+default_fft_threads(Ns) = minimum(Ns) >= 180 ? min(Threads.nthreads(), 8) : 1
 
 function Base.show(io::IO, ws::Workspace)
     print(io, "Workspace(", size(ws.bvecs, 2), " modes, ", join(size(ws.ϕ0), "×"), " grid, ", ws.nf,

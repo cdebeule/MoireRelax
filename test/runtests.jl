@@ -95,10 +95,12 @@ end
     V = StackingPotential(Vg)
     @test V == StackingPotential(Vg...) == StackingPotential(P)
     ϕ, w = SA[0.13, -0.27], SA[0.03, -0.01]
-    @test V(ϕ) == VdV_fast(ϕ, P...)
+    # ≈ rather than ==: code from the package image and code compiled here can differ in the last bit
+    same(a, b) = a[1] ≈ b[1] && a[2] ≈ b[2]
+    @test same(V(ϕ), VdV_fast(ϕ, P...))
     @test hessian(V, ϕ) ≈ hessian(Vg, ϕ)
     @test stiffness(V) ≈ stiffness(Vg)
-    @test Interface(V)(ϕ, w) == V(ϕ + w) == Interface(Vg)(ϕ, w)
+    @test same(Interface(V)(ϕ, w), V(ϕ + w)) && Interface(Vg)(ϕ, w) == Interface(V)(ϕ, w)
     @test_throws ArgumentError StackingPotential([1.0, 2.0])
 end
 
@@ -109,7 +111,7 @@ end
     @test size(wsC3.bvecs, 2) == size(ws.bvecs, 2) ÷ 3
     @test wsC3.bvecs == ws.bvecs[:, 1:3:end]
     @test ws.fft_threads == wsC3.fft_threads == 1                     # 21 × 21 grids: serial FFTs
-    @test WorkspaceC3(100, 1; flags).fft_threads == Threads.nthreads()  # 210 × 210: all of Julia's threads
+    @test WorkspaceC3(100, 1; flags).fft_threads == min(Threads.nthreads(), 8)   # 210 × 210: threaded FFTs
     @test occursin("165 modes", sprint(show, ws)) && occursin("55 stars", sprint(show, wsC3))
     # the C3 orbits cover the grid once
     N = wsC3.N
@@ -195,8 +197,12 @@ end
         flush(io)
         @test filesize(path) == 0
     end
-    @test E_el ≈ 1.2194649506 atol = 1e-7                           # reference values (graphene, 1°, 20 shells)
-    @test E_V ≈ -2.7376206292 atol = 1e-7
+    # reference values (graphene, 1°, 20 shells) from a relaxation to rtol = 1e-10. At the default rtol = 1e-6 the
+    # energy E_el + E_V is converged to about 1e-12, while its two parts, which change in opposite directions at first
+    # order in the displacement, are converged to a few 1e-7 only, by an amount that depends on the solver's path
+    @test E_el + E_V ≈ -1.518155678566 atol = 1e-10
+    @test E_el ≈ 1.2194647506 atol = 1e-6
+    @test E_V ≈ -2.7376204291 atol = 1e-6
     @test E_el ≈ elastic_energy(u, K1, moire.L)
     # DIIS and LBFGS agree
     (ud, E_eld, E_Vd, convd), = relax_bilayer(Workspace(20, 1; flags), θ; solver = :diis)
@@ -230,8 +236,9 @@ end
     u3, E_el3, E_V3, conv3 = relax_moire((d, u) -> stacking_energy!(V3, d, u, moire3, ws3), repeat(K1 / 2, 1, 3),
                                          chain_laplacian([k, k]), moire3, ws3; verbose = false)
     @test conv3
-    @test E_el3 ≈ 2.8292067119 atol = 1e-7
-    @test E_V3 ≈ -6.9405792468 atol = 1e-7
+    @test E_el3 + E_V3 ≈ -4.111372534987 atol = 1e-10                # reference values to rtol = 1e-10, as above
+    @test E_el3 ≈ 2.8292063339 atol = 1e-6
+    @test E_V3 ≈ -6.9405788689 atol = 1e-6
     D3 = to_grid!(ws3, u3, moire3)
     @test maximum(abs, D3[:, :, 1] - D3[:, :, 3]) < 1e-6             # mirror symmetry: the outer layers move alike
     @test maximum(abs, D3[:, :, 1] + D3[:, :, 2] + D3[:, :, 3]) < 1e-8 # and the center of mass stays put
