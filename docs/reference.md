@@ -79,14 +79,17 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 | `src/Lattice.jl` | the lattice (`Lattice`, `Hexagonal`, `lattice_vectors`, `reciprocal_vectors`, `cell_area`, shells of reciprocal vectors) |
 | `src/Geometry.jl` | the moiré geometry (`MoireGeometry`, `moire_matrix`, `twist_angle`, `cell_coordinates`, `rigid_disregistry`) |
 | `src/Potential.jl` | the D3 stacking potential (`VdV_fast`, `StackingPotential`, `Interface`, `hessian`, `curvature`, `minimum_stacking`, `stiffness`) |
-| `src/Utilities.jl` | utilities for scripts (`extrapolate`, `print_params`, `coef_rows`, `field_synthesizer`) |
 | `src/Supercells.jl` | the modes, grid and rigid disregistry of a cell of the lattice (`supercell_wavevectors`, `cell_modes`, `grid_index`, `cell_disregistry`), on which both workspaces are built; `transfer_modes`, `moire_periodic`, `supercell_fraction` |
 | `src/Workspaces.jl` | `Workspace` (also for supercells) and `WorkspaceC3`: the modes, the real-space grid of the cell and the FFTs between them (`to_grid!`, `from_grid!`, `scalar_to_grid!`); C3 orbits (`grid_orbits`); the stacking energy on the grid (`stacking_energy!`); interpolation of grid fields to points (`grid_to_points`) |
 | `src/Harmonic.jl` | the harmonic model of the interlayer coupling: coupling matrices (`coupling_laplacian`, `chain_laplacian`), DIIS damping (`damping!`, `damped_step!`), LBFGS change of variables (`precond`, `transform!`) |
 | `src/DIIS.jl` | DIIS (Pulay) mixing: `MixerDIIS`, `mix!`, `get_error` |
 | `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `layer_compliances`, `minimize_lbfgs`, `check_gradient` |
+| `src/Utilities.jl` | utilities for scripts (`extrapolate`, `print_params`, `coef_rows`, `field_synthesizer`) |
 | `src/Precompile.jl` | the workload run while the package is precompiled |
 | `Project.toml` | name, identifier (UUID) and dependencies of the package |
+| `CHANGELOG.md` | the changes of each version |
+| `CITATION.cff` | how to cite the package (GitHub shows it as BibTeX under "Cite this repository") |
+| `.github/workflows/` | `CI.yml`: the tests on Julia 1.10 and the current release, on Linux, macOS and Windows; `Examples.yml`: the examples |
 | `examples/*.jl` | `readme.jl`: the example of the README; `bilayer.jl`: a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); `bilayer_sweep.jl`: the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; `trilayer.jl`: an alternating-twist trilayer relaxed layer by layer; `custom_model.jl`: the same trilayer in two fields of one's own choice, with a check of the gradient and both solvers; `supercell.jl`: the stability of the relaxed moiré on a supercell of three moiré cells; `heterobilayer.jl`: graphene on hBN, with a lattice mismatch, from 2° down to no twist. `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
 | `docs/reference.md` | this document |
 | `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
@@ -542,7 +545,7 @@ supercells with more than one field.
 - The workload runs in PrecompileTools' `@compile_workload`: only while the package is precompiled (loading it without
   precompilation, e.g. `julia --compiled-modules=no`, does not run it), and it caches all the code compiled meanwhile,
   also that of other packages reached by runtime dispatch (Optim's internals), which a plain call of the workload does
-  not cache. That takes the first `relax_moire` of a script from 2.5 s to a few tenths of a second.
+  not cache. That takes the first call of the README example to about 0.1 s.
 - `relax_moire` calls the solvers through `invokelatest`, a call that inference does not follow, so that only the
   solver in use is compiled.
 - The LBFGS objective `LBFGSObjective` holds the model's `potential!` as a field of type `Any`, so that the solver is

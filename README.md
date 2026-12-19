@@ -25,7 +25,7 @@ stackings.*
 
 The method is described in Refs. [1] and [2]. [`docs/reference.md`](docs/reference.md) documents the conventions, the
 method and every function, and [`examples/`](examples) has seven complete scripts ([Examples](#examples)). Version
-0.2: the interface may still change before version 1.0.
+0.2 ([changes](CHANGELOG.md)): the interface may still change before version 1.0.
 
 ## Installation
 

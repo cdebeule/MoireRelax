@@ -57,8 +57,9 @@ Base.@nospecializeinfer function relax_moire(@nospecialize(potential!), K, C, mo
         throw(DimensionMismatch("K must be 1 × 2nf or n × 2nf = $((n, 2nf)), got $(size(K))"))
     isempty(u0) || size(u0, 2) == 2nf ||
         throw(DimensionMismatch("u0 must have 2nf = $(2nf) columns, got $(size(u0, 2))"))
-    on_modes(moire, ws) || throw(DimensionMismatch("moire is not on the modes of ws ($n modes, ws $(size(ws.bvecs, 2)), " *
-                                                   "or another order): build it with MoireGeometry(M, ws)"))
+    on_modes(moire, ws) ||
+        throw(DimensionMismatch("moire is not on the modes of ws ($n modes, ws $(size(ws.bvecs, 2)), or another " *
+                                "order): build it with MoireGeometry(M, ws)"))
     solver in (:lbfgs, :diis) || throw(ArgumentError("unknown solver $solver: use :lbfgs or :diis"))
     u = zeros(ComplexF64, n, 2nf)
     n0 = min(n, size(u0, 1))

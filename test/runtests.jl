@@ -178,14 +178,14 @@ end
         # the energy is inferred, and an evaluation allocates (almost) nothing
         @test (@inferred stacking_energy!(f, d1, u, moire, ws1)) isa Float64
         @test (@allocated stacking_energy!(f, d1, u, moire, ws1)) < 1000
-        # evaluations that run at the same time on their own workspaces, with threaded FFTs: a workspace puts Polyester's
-        # tasks to sleep only when no other loop can be handing them work (else that work was skipped: wrong energies)
+        # evaluations that run at the same time on their own workspaces, with threaded FFTs: a workspace puts
+        # Polyester's tasks to sleep only when no other loop can be handing them work (else that work was skipped)
         E1 = stacking_energy!(f, d1, u, moire, ws1)
         wss = [WS(12, 1; flags, fft_threads = 2) for _ in 1:4]
         runs = [Threads.@spawn begin
                     local d = similar(u)    # local: one buffer per task
-                    all(isapprox(stacking_energy!(f, d, u, moire, ws), E1; rtol = 1e-12) && isapprox(d, d1; rtol = 1e-12)
-                        for _ in 1:100)
+                    all(isapprox(stacking_energy!(f, d, u, moire, ws), E1; rtol = 1e-12) &&
+                        isapprox(d, d1; rtol = 1e-12) for _ in 1:100)
                 end for ws in wss]
         @test all(fetch.(runs))
     end
