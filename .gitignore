@@ -10,6 +10,8 @@ output/
 data/
 *.jld2
 *.png
+# but the figures of the README
+!docs/assets/*.png
 *.pdf
 
 # editors and OS

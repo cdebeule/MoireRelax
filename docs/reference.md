@@ -16,40 +16,55 @@ GitHub typesets. For the installation and a first example, see the [README](../R
 **Contents:** [Usage](#usage) · [Files](#files) · [Conventions](#conventions) ·
 [Geometry and stacking potential](#geometry-and-stacking-potential) · [Workspaces](#workspaces) ·
 [Supercells](#supercells) · [Harmonic model](#harmonic-model-of-the-interlayer-coupling) · [Solvers](#solvers) ·
-[Precompilation](#precompilation)
+[Precompilation](#precompilation) · [Building on MoireRelax](#building-on-moirerelax)
 
 ## Usage
 
 Scripts load the package with `using MoireRelax`. Start Julia with threads (`julia -t auto`, or `-t 8`): the threads
-share out the grid points of the stacking energy (`stacking_energy!`).
+share out the grid points of the stacking energy and the modes of the transforms (`stacking_energy!`), and the FFTs of
+grids of at least 180 points per direction use up to 8 of them ([Workspaces](#workspaces)). In a container or a
+sandbox that lets a process use fewer CPUs than the computer has, start Julia with that many threads: more threads than
+CPUs slow the evaluation down.
 
-At the first `using MoireRelax` (and again after a change of its files), Julia compiles the package, about 35 s, with
-a workload that runs the solvers ([Precompilation](#precompilation)). Later runs load the compiled code:
-`using MoireRelax` takes about 1 s and the first `relax_moire` about 1 s, most of it for the script's own
-`potential!`, which is still compiled in each run. In an interactive session, `using Revise` before `using MoireRelax`
-applies changes of the files without restarting Julia.
+The times in this document were measured on one desktop computer, the test computer: an AMD Ryzen 9 9950X3D (16 cores,
+32 hardware threads) under Linux, with Julia 1.13.4 and 8 threads unless stated otherwise.
+
+Put the work of a script in functions, as the examples do: Julia compiles a function for the types of its arguments,
+while code at the top level of a script works with global variables of unknown type. The stacking energy of the README
+example is evaluated as fast at the top level as in a function with `Interface(V)` of a `StackingPotential`, which
+stores its coefficients with a concrete type, but took 5.7 times as long (on one thread) with a closure over a global
+vector of coefficients, `(ϕ0, w) -> VdV_fast(ϕ0 + w, P...)`.
+
+At the first `using MoireRelax` (and again after a change of its files), Julia compiles the package, about 7 s on the
+test computer, with a workload that runs the solvers ([Precompilation](#precompilation)). Later runs load the
+compiled code: `using MoireRelax` takes about 0.3 s, and the first call of the README example about 0.1 s, nearly all
+of it compiling the script's own function, since the workload has compiled the solvers and the stacking energy of an
+`Interface`; a `potential!` of another form is compiled at its first
+call in each run, which takes a few tenths of a second. In an interactive session, `using Revise` before `using
+MoireRelax` applies changes of the files without restarting Julia.
 
 ### Example
 
-A twisted bilayer, relaxed with C3 symmetry; `examples/bilayer.jl` sweeps the angle with this function, and
-`examples/trilayer.jl` relaxes the three layers of an alternating-twist trilayer:
+A twisted bilayer, relaxed with C3 symmetry, as in the README; `examples/bilayer.jl` relaxes a few angles with one
+workspace and draws the relaxed moiré, and `examples/trilayer.jl` relaxes the three layers of an alternating-twist
+trilayer:
 
 ```julia
-using MoireRelax, StaticArrays
+using MoireRelax
 
 # relaxation of a twisted bilayer of two equal layers at the angle θ (degrees), with C3 symmetry
-function relax_bilayer(θ, μ, λ, Vg; N_shell = 30, solver = :lbfgs)
+function relax_bilayer(θ, μ, λ, V; N_shell = 30, solver = :lbfgs)
     ws = WorkspaceC3(N_shell, 1)                    # one field: the relative displacement u = u1 - u2
     moire = MoireGeometry(moire_matrix(θ), ws)
-    K = [2 / (λ + 2μ)  2 / μ]                       # compliances of u1 - u2 (the two layers in series)
-    C = fill(stiffness(Vg, ws), 1, 1)               # Hessian of the harmonic interlayer energy
-    P = SVector{5}(Vg)                              # static, so that VdV_fast(ϕ, P...) is type stable
-    potential!(dVdu, u) = stacking_energy!((ϕ0, w) -> VdV_fast(ϕ0 + w, P...), dVdu, u, moire, ws)
+    K = 2layer_compliances(λ, μ)                    # compliances of u1 - u2 (the two layers in series)
+    C = fill(stiffness(V), 1, 1)                    # Hessian of the harmonic interlayer energy
+    potential!(dVdu, u) = stacking_energy!(Interface(V), dVdu, u, moire, ws)
     return relax_moire(potential!, K, C, moire, ws; solver)
 end
 
 # graphene (Carr et al., Phys. Rev. B 98, 224102 (2018)): Lamé constants μ, λ and stacking potential (meV/cell)
-u, E_el, E_V, converged = relax_bilayer(1.0, 47352, 69518 - 47352, [4.064 / 2, -0.374 / 2, -0.095 / 2, 0, 0])
+V = StackingPotential(4.064 / 2, -0.374 / 2, -0.095 / 2, 0, 0)
+u, E_el, E_V, converged = relax_bilayer(1.0, 47352, 69518 - 47352, V)
 ```
 
 `u` holds the mode amplitudes ([Conventions](#conventions)); `to_grid!(ws, u, moire)` gives the displacement field on
@@ -60,15 +75,22 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 
 | File | Contents |
 |---|---|
-| `src/MoireRelax.jl` | the module and its exports; the lattice (`Lattice`, `Hexagonal`) and the moiré geometry (`MoireGeometry`, `moire_matrix`, `twist_angle`, `cell_coordinates`, `rigid_disregistry`); the D3 stacking potential (`VdV_fast`, `hessian`, `curvature`, `minimum_stacking`, `stiffness`); utilities (`extrapolate`, `print_params`, `coef_rows`, `field_synthesizer`); includes the files below |
+| `src/MoireRelax.jl` | the module: its dependencies and exports, the internals declared public ([Building on MoireRelax](#building-on-moirerelax)), and the files below, in this order |
+| `src/Lattice.jl` | the lattice (`Lattice`, `Hexagonal`, `lattice_vectors`, `reciprocal_vectors`, `cell_area`, shells of reciprocal vectors) |
+| `src/Geometry.jl` | the moiré geometry (`MoireGeometry`, `moire_matrix`, `twist_angle`, `cell_coordinates`, `rigid_disregistry`) |
+| `src/Potential.jl` | the D3 stacking potential (`VdV_fast`, `StackingPotential`, `Interface`, `hessian`, `curvature`, `minimum_stacking`, `stiffness`) |
 | `src/Supercells.jl` | the modes, grid and rigid disregistry of a cell of the lattice (`supercell_wavevectors`, `cell_modes`, `grid_index`, `cell_disregistry`), on which both workspaces are built; `transfer_modes`, `moire_periodic`, `supercell_fraction` |
 | `src/Workspaces.jl` | `Workspace` (also for supercells) and `WorkspaceC3`: the modes, the real-space grid of the cell and the FFTs between them (`to_grid!`, `from_grid!`, `scalar_to_grid!`); C3 orbits (`grid_orbits`); the stacking energy on the grid (`stacking_energy!`); interpolation of grid fields to points (`grid_to_points`) |
 | `src/Harmonic.jl` | the harmonic model of the interlayer coupling: coupling matrices (`coupling_laplacian`, `chain_laplacian`), DIIS damping (`damping!`, `damped_step!`), LBFGS change of variables (`precond`, `transform!`) |
 | `src/DIIS.jl` | DIIS (Pulay) mixing: `MixerDIIS`, `mix!`, `get_error` |
-| `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `minimize_lbfgs`, `check_gradient` |
+| `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `layer_compliances`, `minimize_lbfgs`, `check_gradient` |
+| `src/Utilities.jl` | utilities for scripts (`extrapolate`, `print_params`, `coef_rows`, `field_synthesizer`) |
 | `src/Precompile.jl` | the workload run while the package is precompiled |
 | `Project.toml` | name, identifier (UUID) and dependencies of the package |
-| `examples/bilayer.jl`, `examples/bilayer_sweep.jl`, `examples/trilayer.jl` | a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; an alternating-twist trilayer relaxed layer by layer; `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
+| `CHANGELOG.md` | the changes of each version |
+| `CITATION.cff` | how to cite the package (GitHub shows it as BibTeX under "Cite this repository") |
+| `.github/workflows/` | `CI.yml`: the tests on Julia 1.10 and the current release, on Linux, macOS and Windows; `Examples.yml`: the examples |
+| `examples/*.jl` | `readme.jl`: the example of the README; `bilayer.jl`: a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); `bilayer_sweep.jl`: the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; `trilayer.jl`: an alternating-twist trilayer relaxed layer by layer; `custom_model.jl`: the same trilayer in two fields of one's own choice, with a check of the gradient and both solvers; `supercell.jl`: the stability of the relaxed moiré on a supercell of three moiré cells; `heterobilayer.jl`: graphene on hBN, with a lattice mismatch, from 2° down to no twist. `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
 | `docs/reference.md` | this document |
 | `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
 
@@ -133,7 +155,12 @@ $c_3 = \operatorname{Re} V_3$, $p_1 = \operatorname{Im} V_1$, $p_3 = \operatorna
 
 - `VdV_fast(ϕ, c1, c2, c3, p1, p3)`: $V$ and its gradient at $\phi$; pass the coefficients as a static vector `P`
   (`VdV_fast(ϕ, P...)`). It is `series(harmonics(ϕ), c...)`: `harmonics` gives the sines and cosines of the three
-  stars once, which several series at the same $\phi$ can share (internal functions)
+  stars once, which several series at the same $\phi$ can share ([Building on MoireRelax](#building-on-moirerelax))
+- `StackingPotential(c1, c2, c3, p1, p3)` or `StackingPotential(Vg)`: the potential as a callable, `V(ϕ)` $\to$
+  $(V, \nabla V)$, which holds its coefficients as a tuple, so that the call is type stable wherever it is made, also
+  at the top level of a script; the functions below take it in place of `Vg`. `Interface(V)` is the stacking energy
+  of an interface at the local stacking, `(ϕ0, u) -> V(ϕ0 + u)`, the function `f` of `stacking_energy!` for a bilayer
+  ([Stacking energy on the grid](#stacking-energy-on-the-grid))
 - `hessian(Vg, ϕ)`: the Hessian of $V$ at $\phi$, analytic, $-\sum_G 2\operatorname{Re}(V_G e^{iG\cdot\phi})\,GG^\mathsf{T}$
   over the three stars (a step `h` of finite differences is accepted and ignored)
 - `curvature(Vg, ϕ)`: the interface stiffness $k = \operatorname{tr}(\nabla \nabla V)/2$ (meV/cell/$a^2$), the mean
@@ -150,20 +177,34 @@ $c_3 = \operatorname{Re} V_3$, $p_1 = \operatorname{Im} V_1$, $p_3 = \operatorna
 
 ## Workspaces
 
-`Workspace(N_shell, nf, N = 0; lattice = Hexagonal(), S = nothing, pad = 1, flags = FFTW.MEASURE, fft_threads = 1)`
+`Workspace(N_shell, nf, N = 0; lattice = Hexagonal(), S = nothing, pad = 1, flags = FFTW.ESTIMATE, fft_threads = nothing)`
 holds the modes of `N_shell` shells of the lattice and an $N \times N$ grid for `nf` fields (with a supercell `S`:
 [Supercells](#supercells)). Without `N`, the grid is the smallest FFT-friendly size
 $\ge \mathrm{pad} (2 N_\mathrm{shell} + 1)$: `pad = 1` is the minimal grid. It is enough when the shells resolve the
 domain walls, $N_\mathrm{shell}\,\theta \gtrsim 4$ ($\theta$ in degrees): for twisted bilayer graphene from 1° to 0.02°,
 the energies then agree with those of 2.5 times as many shells on a doubled grid to $2 \times 10^{-7}$ meV/cell, and
 `pad = 1.5` does not bring them closer. A larger `pad` reduces the aliasing of the nonlinear forces onto the
-modes, which can help when the walls are not resolved. `WorkspaceC3` takes the same arguments. `flags = FFTW.MEASURE` (the default) lets FFTW choose its algorithm by timing, so two runs can differ at
-the level of $10^{-16}$; `flags = FFTW.ESTIMATE` makes them reproducible, at the same speed within noise. Scripts use
-the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid disregistry $s_1 a_1 + s_2 a_2$ on the grid)
-and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`, `ws.D`), which every `to_grid!`, `from_grid!` and
-`stacking_energy!` overwrites: use one workspace per concurrent relaxation, and read `ws.D` right after `to_grid!`.
-The arguments are checked (`N_shell` and `nf` at least 1, a grid large enough for the modes, a supercell only without
-symmetry), with an `ArgumentError` otherwise.
+modes, which can help when the walls are not resolved. `WorkspaceC3` takes the same arguments.
+
+`flags` goes to the FFT plans. `FFTW.ESTIMATE` (the default) plans in about a millisecond, and two runs give the same
+results. `FFTW.MEASURE` lets FFTW choose its algorithm by timing: planning then takes 35 to 360 ms for each new grid
+size (of 63 to 810 points), and the FFTs are 1.3 to 2 times faster, which pays for many relaxations on one grid,
+especially with few threads; two runs can then differ at the level of $10^{-16}$. `fft_threads` sets the threads of the
+two FFT plans: by default, Julia's threads up to 8 on grids of at least 180 points per direction, and one thread on
+smaller grids, where threaded FFTs were often slower than serial ones. On the test computer, FFTs with 16 threads were
+much slower than with 8, also with 16 Julia threads: 9 times for FFTW alone on an 810² grid, and an evaluation 5 to 33
+times at 200 and 400 shells. Polyester's worker tasks, which run the threaded loops, keep
+spinning for a while after a loop and hold the threads that FFTW's tasks need, so the workspace puts them to sleep
+(`ThreadingUtilities.sleep_all_tasks()`) before each threaded FFT; without it, threaded FFTs gave no speedup. It does so
+only when it can first reserve all of these tasks, as a threaded loop reserves them: a task put to sleep while another
+relaxation running at the same time hands it part of a loop would skip that part. When some are taken, by another
+relaxation or by a threaded loop around this one, the FFT runs without putting them to sleep, correctly but more slowly.
+
+Scripts use the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid disregistry $s_1 a_1 + s_2 a_2$ on
+the grid), `ws.fft_threads` and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`, `ws.D`), which every
+`to_grid!`, `from_grid!` and `stacking_energy!` overwrites: use one workspace per concurrent relaxation, and read `ws.D`
+right after `to_grid!`. The arguments are checked (`N_shell` and `nf` at least 1, a grid large enough for the modes, a
+supercell only without symmetry), with an `ArgumentError` otherwise.
 
 `to_grid!(ws, u, moire)` returns $u_x + i u_y$ of each field on the grid (the array `ws.D`, $N \times N \times n_f$),
 and `from_grid!(dVdu, ws, moire)` turns the forces in `ws.D` into the gradient per mode.
@@ -266,10 +307,10 @@ $\det S$ is the number of moiré cells. `S = nothing` (the default) is the moir�
   fractional ones between them. `ws.bvecs` holds $x$ (floats), one of each $\pm g$, all those within `N_shell` shells of the moiré reciprocal
   lattice (the resolution of the moiré cell), ordered by shell (`supercell_wavevectors(lattice, S, N_shell)` returns $m$
   and $x$).
-- Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size $\ge \mathrm{pad}(2 \max |m_i| + 1)$
-  (`ws.N = (N1, N2)`; one `N` gives $N \times N$). At the grid point $t$ (supercell coordinates), the moiré coordinates are
-  $s = S t$ and the rigid disregistry $\phi_0 = s_1 a_1 + s_2 a_2$; with $g \cdot r = 2\pi\, m \cdot t$, the FFT index of
-  a mode is $m \bmod N$.
+- Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size
+  $\ge \mathrm{pad}(2 \max |m_i| + 1)$ (`ws.N = (N1, N2)`, as for every workspace; one `N` gives $N \times N$). At the
+  grid point $t$ (supercell coordinates), the moiré coordinates are $s = S t$ and the rigid disregistry
+  $\phi_0 = s_1 a_1 + s_2 a_2$; with $g \cdot r = 2\pi\, m \cdot t$, the FFT index of a mode is $m \bmod N$.
 - Everything else (`MoireGeometry`, `stacking_energy!`, `relax_moire` with both solvers, the harmonic model) works per
   mode and per grid point, so it takes a supercell workspace as it is. Energies stay per monolayer cell, so they compare
   directly between cells. `WorkspaceC3` is for the moiré cell only.
@@ -283,10 +324,13 @@ $\det S = m^2 + mk + k^2$), e.g. $\sqrt 3 \times \sqrt 3$ `[1 -1; 1 2]` (the K p
 $2 \times 2$ `[2 0; 0 2]` (the M points), $3 \times 3$ `[3 0; 0 3]`; and the rectangular $p \times q\sqrt 3$ for stripes
 along $L_1$ ($S = [p\ {-q};\ 0\ \ 2q]$, $\det S = 2pq$), e.g. $1 \times \sqrt 3$ `[1 -1; 0 2]` (one M point).
 
-- `transfer_modes(X, wsa, wsb)`: amplitudes (one row per mode, any columns) of the workspace `wsa` on the modes of
-  `wsb`, matched by their reciprocal coordinates (the amplitudes at $-g$ are the complex conjugates), zero on the modes
-  that `wsa` lacks; e.g. a moiré-cell solution as the start of a supercell run. `wsa` may be anything with the field
-  `bvecs`, e.g. `(; bvecs = params["bvecs"])` of a saved run.
+- `transfer_modes(X, wsa, wsb; c3 = wsa isa WorkspaceC3)`: amplitudes (one row per mode, any columns) of the workspace
+  `wsa` on the modes of `wsb`, matched by their reciprocal coordinates (the amplitudes at $-g$ are the complex
+  conjugates), zero on the modes that `wsa` lacks; e.g. a moiré-cell solution as the start of a supercell run. With
+  `c3`, each amplitude of `wsa` stands for the three modes of its star ($u_\parallel$, $u_\perp$ are scalar fields,
+  which C3 leaves unchanged), so a C3 solution transfers to a `Workspace` or a supercell; a `Workspace` solution
+  transfers to a `WorkspaceC3` by the first mode of each star. `wsa` may be anything with the field `bvecs`, e.g.
+  `(; bvecs = params["bvecs"])` of a saved run (pass `c3 = true` for a C3 run).
 - `moire_periodic(ws)`: which modes are moiré-periodic (integer $x$); `supercell_fraction(c, ws)`: the fraction of
   $\sum |c|^2$ in the other modes, i.e. how much a state breaks the moiré translations
 - `MoireGeometry(M, bvecs)`: the geometry of modes given by their reciprocal coordinates, e.g. those saved with a run
@@ -416,19 +460,24 @@ each field), with
 $C$ is the Hessian of the harmonic interlayer energy with respect to the fields (e.g. $(k)$ for the relative
 displacement of a bilayer, `chain_laplacian(…)` for the layers of a stack), used to precondition both solvers. The
 starting point is `u0` (zero if empty; it may come from fewer shells, whose modes are the first rows; rows beyond the
-modes of the workspace are dropped). The result is a named tuple, so `res.u`, `res.iterations`, … as well as
-`u, E_el, E_V, converged = relax_moire(…)` work. With `verbose` (the default), each call prints one line with `label`,
-the solver, the number of iterations and the energies; it warns if the solver did not converge. The sizes of `K`, `C`
-and `u0` are checked (`DimensionMismatch`), and `potential!` must return the energy as a real number
+modes of the workspace are dropped). Its rows are taken by position, so a solution of a workspace of the other kind
+(with or without C3) or of another supercell goes through `transfer_modes` first. The result is a named tuple, so
+`res.u`, `res.iterations`, … as well as `u, E_el, E_V, converged = relax_moire(…)` work. With `verbose` (the default),
+each call prints one line with `label`, the solver, the number of iterations and the energies; it warns if the solver
+did not converge. The sizes of `K`, `C` and `u0` are checked (`DimensionMismatch`), and so is the geometry: it must be
+on the modes of `ws`, as `MoireGeometry(M, ws)` builds it (a geometry of another workspace with as many modes in
+another order, e.g. another supercell, would give wrong energies). `potential!` must return the energy as a real number
 (`ArgumentError` otherwise).
 
 ### LBFGS (solver = :lbfgs)
 
 LBFGS in $u = S x$ (`precond`). Keywords: `rtol = 1e-6` (gradient tolerance, relative to the size of the solution),
-`max_iter = 300`, `m = 10` (history) and `atol = nothing` (absolute gradient tolerance in the variables $x$; if given,
+`max_iter = 300`, `m = 5` (history) and `atol = nothing` (absolute gradient tolerance in the variables $x$; if given,
 it replaces `rtol`). `converged` is the gradient criterion (`Optim.g_converged`): Optim also stops when the energy
 stops changing, which then counts as not converged and gives the warning. Further keywords go to `Optim.Options`
-(e.g. `show_trace = true` prints the iterations).
+(e.g. `show_trace = true` prints the iterations). On the tested relaxations (bilayers and trilayers, moiré cells and
+supercells, 20 to 400 shells), a history of 5 took the same number of iterations as 10 or 20, within one, at a lower
+cost per iteration; the energies agreed to $2 \times 10^{-10}$ meV/cell.
 
 `minimize_lbfgs(fg!, x0; rtol, atol, max_iter, m, kwargs...)` is LBFGS in variables $x$ scaled such that the Hessian
 is $\approx 1$. The gradient tolerance is relative to the size of the solution, estimated by
@@ -451,8 +500,10 @@ The matrix products of the DIIS mixer run on BLAS threads, so two runs can diffe
 
 ### DIIS mixing
 
-Pulay mixing (direct inversion in the iterative subspace,
-[reference](https://www.chem.fsu.edu/~deprince/programming_projects/diis/)) for a fixed-point problem $x = F(x)$, in
+Pulay mixing (direct inversion in the iterative subspace: P. Pulay,
+[Chem. Phys. Lett. **73**, 393 (1980)](https://doi.org/10.1016/0009-2614(80)80396-4) and
+[J. Comput. Chem. **3**, 556 (1982)](https://doi.org/10.1002/jcc.540030413); a
+[tutorial](https://www.chem.fsu.edu/~deprince/programming_projects/diis/)) for a fixed-point problem $x = F(x)$, in
 `src/DIIS.jl`, which also works on its own. `MixerDIIS(n; maxdim = 20, S = ComplexF64)` stores up to `maxdim` outputs
 $F(x_i)$ and residuals $r_i = F(x_i) - x_i$ of vectors of length `n` with elements of type `S`, and their overlaps. For
 complex vectors, the overlaps are $\mathrm{Re} \langle r_i, r_j \rangle$: the real and imaginary parts are independent
@@ -486,7 +537,7 @@ the minimum: there the gradient is $\approx 0$ and the relative error is dominat
 
 ## Precompilation
 
-While the package is precompiled (Installation and usage), the workload in `src/Precompile.jl` runs both solvers on
+While the package is precompiled ([Usage](#usage)), the workload in `src/Precompile.jl` runs both solvers on
 both workspaces, with the usual keyword sets, and on a supercell, and the utilities, so that their compiled
 code is cached with the package. A model's `potential!` is still compiled at its first call in each script, and so are
 supercells with more than one field.
@@ -494,7 +545,7 @@ supercells with more than one field.
 - The workload runs in PrecompileTools' `@compile_workload`: only while the package is precompiled (loading it without
   precompilation, e.g. `julia --compiled-modules=no`, does not run it), and it caches all the code compiled meanwhile,
   also that of other packages reached by runtime dispatch (Optim's internals), which a plain call of the workload does
-  not cache. That takes the first `relax_moire` of a script from 2.5 to 0.9 s.
+  not cache. That takes the first call of the README example to about 0.1 s.
 - `relax_moire` calls the solvers through `invokelatest`, a call that inference does not follow, so that only the
   solver in use is compiled.
 - The LBFGS objective `LBFGSObjective` holds the model's `potential!` as a field of type `Any`, so that the solver is
@@ -507,3 +558,14 @@ supercells with more than one field.
 - During heavy editing, the workload can be switched off with the preference `precompile_workload = false` of
   PrecompileTools (e.g. in `LocalPreferences.toml`, under `[MoireRelax]`): compiling the package then takes a few
   seconds, and the solvers compile at their first calls instead.
+
+## Building on MoireRelax
+
+Packages that extend MoireRelax, e.g. with out-of-plane displacements or another kind of workspace, use its exported
+functions and these internals, which are declared `public` (Julia 1.11 and later): `harmonics`, `series` and
+`series_value` (the D3 series at a disregistry, [Geometry and stacking potential](#geometry-and-stacking-potential)),
+`shell`, `cell_modes`, `grid_index` and `cell_disregistry` (the modes, grid and rigid disregistry of a cell,
+[Supercells](#supercells)), and `supercell_matrix`. A new workspace type is a subtype of `AbstractWorkspace` and adds
+its methods to `to_grid!` and `supercell_matrix`; MoireRelax's `to_grid!`, `scalar_to_grid!`, `from_grid!` and
+`stacking_energy!` take its own workspaces only (they need their buffers and plans). A change of any of these is a
+breaking change of the package.

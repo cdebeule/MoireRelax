@@ -43,18 +43,28 @@ function cell_disregistry(lat::Lattice, S, Ns)
 end
 
 """
-    transfer_modes(X, wsa, wsb) -> Y
+    transfer_modes(X, wsa, wsb; c3 = wsa isa WorkspaceC3) -> Y
 
 The amplitudes X (one row per mode, any number of columns) of the workspace wsa on the modes of wsb, matched by their
 reciprocal coordinates (the amplitudes at -g are the complex conjugates), and zero on the modes that wsa lacks; e.g. a
-moiré-cell solution as the start of a supercell run. wsa may be anything with the field bvecs, e.g.
-(; bvecs = params["bvecs"]) of a saved run.
+moiré-cell solution as the start of a supercell run. With `c3`, each amplitude of wsa stands for the three modes of its
+star (the amplitudes are the scalar fields u_para, u_perp, which C3 leaves unchanged), so that a C3 solution transfers
+to a `Workspace` or a supercell; a `Workspace` solution transfers to a `WorkspaceC3` by the first mode of each star. wsa
+may be anything with the field bvecs, e.g. (; bvecs = params["bvecs"]) of a saved run (then pass `c3` for a C3 run).
 """
-function transfer_modes(X, wsa, wsb)
-    # keys: 27720x is an integer for det S ≤ 12 (27720 = lcm(1, …, 12)); beyond, the same rational gives the same double
-    # (correctly rounded division), and two different modes share a key only if the lcm of the determinants exceeds 27720
+function transfer_modes(X, wsa, wsb; c3::Bool = wsa isa WorkspaceC3)
+    # keys: 27720x is an integer for det S ≤ 12 (27720 = lcm(1, …, 12)); beyond, the same rational gives the same
+    # double (correctly rounded division), and two different modes share a key only if the lcm of the determinants
+    # exceeds 27720
     key(x) = (round(Int, 27720x[1]), round(Int, 27720x[2]))
-    pos = Dict(key(x) => m for (m, x) in enumerate(eachcol(wsa.bvecs)))
+    pos = Dict{NTuple{2,Int},Int}()
+    for (m, x) in enumerate(eachcol(wsa.bvecs))
+        pos[key(x)] = m
+        c3 || continue
+        y = (-x[2], x[1] - x[2])                        # x rotated by 120° (the stars of make_bvecs)
+        pos[key(y)] = m
+        pos[key((-y[2], y[1] - y[2]))] = m
+    end
     Y = zeros(ComplexF64, size(wsb.bvecs, 2), size(X, 2))
     for (m, x) in enumerate(eachcol(wsb.bvecs))
         if haskey(pos, key(x))
@@ -76,8 +86,8 @@ moire_periodic(ws) = [all(abs.(x .- round.(x)) .< 1e-9) for x in eachcol(ws.bvec
 """
     supercell_fraction(c, ws)
 
-The fraction of Σ|c|² in the modes of `ws` that are not moiré-periodic (rows of `c`: the modes), 0 for c = 0: how much
-a supercell state breaks the moiré translations.
+The fraction of Σ|c|² in the modes of `ws` that are not moiré-periodic (rows of `c`: the modes), 0 for c = 0: how
+much a supercell state breaks the moiré translations.
 """
 function supercell_fraction(c, ws)
     total = sum(abs2, c)

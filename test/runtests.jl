@@ -37,7 +37,8 @@ end
     @test MoireRelax.reciprocal_rotation(lat) == transpose(inv(R))
     @test R^3 == I
     # the shells
-    @test MoireRelax.shell(lat, (1, 0)) == 1 && MoireRelax.shell(lat, (2, 1)) == 2 && MoireRelax.shell(lat, (1, -1)) == 2
+    @test MoireRelax.shell(lat, (1, 0)) == 1
+    @test MoireRelax.shell(lat, (2, 1)) == MoireRelax.shell(lat, (1, -1)) == 2
     bvecs = make_bvecs(4)
     @test size(bvecs, 2) == 3 * 4 * 5 / 2                            # 3s representatives of the 6s vectors of shell s
     @test issorted(MoireRelax.shell.(Ref(lat), eachcol(bvecs)))
@@ -49,6 +50,7 @@ end
         @test MoireGeometry(moire_matrix(θ), ws).L ≈ 1 / (2sind(θ / 2))
     end
     @test_throws ArgumentError MoireGeometry([1.0 0.1; 0.0 1.0] - I, WorkspaceC3(3, 1; flags))
+    @test MoireGeometry(moire_matrix(1.0) + 1e-19 * [1 0; 0 -1], WorkspaceC3(3, 1; flags)).L ≈ 1 / (2sind(0.5))
     # the geometry of saved modes
     ws = Workspace(5, 1; flags)
     @test MoireGeometry(moire_matrix(2.0), Float64.(ws.bvecs)).g ≈ MoireGeometry(moire_matrix(2.0), ws).g
@@ -82,13 +84,24 @@ end
     @test Hmin ≈ Hmin'
     @test isposdef(Symmetric(Hmin))
     @test stiffness(Vg) ≈ tr(Hmin) / 2
-    @test hessian(Vg, ϕmin; h = 1e-4) == Hmin                       # the call of earlier versions, with a step
+    @test hessian(Vg, ϕmin; h = 1e-4) ≈ Hmin                        # the call of earlier versions, with a step
     @test stiffness(Vg, Workspace(5, 1; flags)) ≈ stiffness(Vg)
     # any callable V(ϕ) -> (V, ∇V) serves as the potential
     Vfun(ϕ) = VdV_fast(ϕ, P...)
     @test minimum_stacking(Vfun) ≈ ϕmin
     @test stiffness(Vfun) ≈ stiffness(Vg) rtol = 1e-6                 # finite-difference Hessian for a callable
     @test curvature(Vfun, ϕmin) ≈ curvature(Vg, ϕmin) rtol = 1e-6
+    # the potential as a callable object: the same values, the analytic Hessian, the same stiffness
+    V = StackingPotential(Vg)
+    @test V == StackingPotential(Vg...) == StackingPotential(P)
+    ϕ, w = SA[0.13, -0.27], SA[0.03, -0.01]
+    # ≈ rather than ==: code from the package image and code compiled here can differ in the last bit
+    same(a, b) = a[1] ≈ b[1] && a[2] ≈ b[2]
+    @test same(V(ϕ), VdV_fast(ϕ, P...))
+    @test hessian(V, ϕ) ≈ hessian(Vg, ϕ)
+    @test stiffness(V) ≈ stiffness(Vg)
+    @test same(Interface(V)(ϕ, w), V(ϕ + w)) && Interface(Vg)(ϕ, w) == Interface(V)(ϕ, w)
+    @test_throws ArgumentError StackingPotential([1.0, 2.0])
 end
 
 @testset "workspaces and grid" begin
@@ -97,8 +110,12 @@ end
     @test multiplicity(ws) == 1 && multiplicity(wsC3) == 3
     @test size(wsC3.bvecs, 2) == size(ws.bvecs, 2) ÷ 3
     @test wsC3.bvecs == ws.bvecs[:, 1:3:end]
+    @test ws.fft_threads == wsC3.fft_threads == 1                     # 21 × 21 grids: serial FFTs
+    @test WorkspaceC3(100, 1; flags).fft_threads == min(Threads.nthreads(), 8)   # 210 × 210: threaded FFTs
+    @test occursin("165 modes", sprint(show, ws)) && occursin("55 stars", sprint(show, wsC3))
     # the C3 orbits cover the grid once
-    N = wsC3.N
+    N = wsC3.N[1]
+    @test wsC3.N == ws.N == (N, N) && Workspace(3, 1; S = [2 0; 0 1], flags).N isa NTuple{2,Int}
     orb = grid_orbits(Hexagonal(), N)
     @test sort(unique(vec(orb))) == 1:N^2
     @test sum(length(unique(col)) for col in eachcol(orb)) == N^2
@@ -111,8 +128,8 @@ end
     moire = MoireGeometry(moire_matrix(1.0), ws)
     n = size(ws.bvecs, 2)
     u, du = randn(ComplexF64, n, 2), randn(ComplexF64, n, 2)
-    F = randn(ComplexF64, ws.N, ws.N)                           # forces on the grid
-    E(u) = real(sum(conj(F) .* to_grid!(ws, u, moire))) / ws.N^2
+    F = randn(ComplexF64, ws.N)                                 # forces on the grid
+    E(u) = real(sum(conj(F) .* to_grid!(ws, u, moire))) / prod(ws.N)
     ws.D .= F
     dVdu = from_grid!(zeros(ComplexF64, n, 2), ws, moire)
     @test real(sum(conj(dVdu) .* du)) ≈ E(u + du) - E(u) rtol = 1e-8
@@ -136,14 +153,41 @@ end
         @test E0 ≈ pot!(nothing, u)
         for _ in 1:3
             du = 1e-5randn(ComplexF64, n, 2nf)
-            @test 2multiplicity(ws) * real(sum(conj(dVdu) .* du)) ≈ pot!(nothing, u + du) - pot!(nothing, u - du) atol = 1e-12
+            dE = pot!(nothing, u + du) - pot!(nothing, u - du)
+            @test 2multiplicity(ws) * real(sum(conj(dVdu) .* du)) ≈ dE atol = 1e-12
         end
         # the LBFGS objective in the preconditioned variables, against check_gradient
         K = repeat(K1, 1, nf)
         C = Matrix(stiffness(Vg, ws) * I, nf, nf)
         S, = precond(K, C, moire.L, moire; mult = multiplicity(ws))
-        fg! = MoireRelax.LBFGSObjective(pot!, similar(u), similar(u), similar(u), S, K, moire.L, multiplicity(ws))
+        fg! = MoireRelax.LBFGSObjective(pot!, similar(u), similar(u), S, K, moire.L, multiplicity(ws))
         @test check_gradient(fg!, 0.01randn(2n * 2nf)) < 1e-5
+    end
+end
+
+@testset "threaded FFTs and inference" begin
+    f = Interface(StackingPotential(Vg))
+    for WS in (Workspace, WorkspaceC3)
+        ws1, ws2 = WS(12, 1; flags, fft_threads = 1), WS(12, 1; flags, fft_threads = 2)
+        moire = MoireGeometry(moire_matrix(2.0), ws1)
+        u = 0.1randn(ComplexF64, length(moire.g), 2)
+        d1, d2 = similar(u), similar(u)
+        # threaded FFTs, with Polyester's tasks put to sleep before them, give the energy and gradient of serial ones
+        @test stacking_energy!(f, d1, u, moire, ws1) ≈ stacking_energy!(f, d2, u, moire, ws2) rtol = 1e-12
+        @test d1 ≈ d2 rtol = 1e-12
+        # the energy is inferred, and an evaluation allocates (almost) nothing
+        @test (@inferred stacking_energy!(f, d1, u, moire, ws1)) isa Float64
+        @test (@allocated stacking_energy!(f, d1, u, moire, ws1)) < 1000
+        # evaluations that run at the same time on their own workspaces, with threaded FFTs: a workspace puts
+        # Polyester's tasks to sleep only when no other loop can be handing them work (else that work was skipped)
+        E1 = stacking_energy!(f, d1, u, moire, ws1)
+        wss = [WS(12, 1; flags, fft_threads = 2) for _ in 1:4]
+        runs = [Threads.@spawn begin
+                    local d = similar(u)    # local: one buffer per task
+                    all(isapprox(stacking_energy!(f, d, u, moire, ws), E1; rtol = 1e-12) &&
+                        isapprox(d, d1; rtol = 1e-12) for _ in 1:100)
+                end for ws in wss]
+        @test all(fetch.(runs))
     end
 end
 
@@ -164,8 +208,12 @@ end
         flush(io)
         @test filesize(path) == 0
     end
-    @test E_el ≈ 1.2194649506 atol = 1e-7                           # reference values (graphene, 1°, 20 shells)
-    @test E_V ≈ -2.7376206292 atol = 1e-7
+    # reference values (graphene, 1°, 20 shells) from a relaxation to rtol = 1e-10. At the default rtol = 1e-6 the
+    # energy E_el + E_V is converged to about 1e-12, while its two parts, which change in opposite directions at first
+    # order in the displacement, are converged to a few 1e-7 only, by an amount that depends on the solver's path
+    @test E_el + E_V ≈ -1.518155678566 atol = 1e-10
+    @test E_el ≈ 1.2194647506 atol = 1e-6
+    @test E_V ≈ -2.7376204291 atol = 1e-6
     @test E_el ≈ elastic_energy(u, K1, moire.L)
     # DIIS and LBFGS agree
     (ud, E_eld, E_Vd, convd), = relax_bilayer(Workspace(20, 1; flags), θ; solver = :diis)
@@ -179,7 +227,12 @@ end
     @test E_Vc ≈ E_V atol = 1e-9
     wsc, ws = WorkspaceC3(20, 1; flags), Workspace(20, 1; flags)
     @test maximum(abs, to_grid!(wsc, uc, moirec) - to_grid!(ws, u, moire)) < 1e-5 * maximum(abs, ws.D)
-    @test maximum(abs, uc - u[1:3:end, :]) < 1e-5 * maximum(abs, u)  # the stored C3 amplitudes are the stars' first modes
+    # the stored C3 amplitudes are the stars' first modes, and transfer_modes expands them to their stars
+    @test maximum(abs, uc - u[1:3:end, :]) < 1e-5 * maximum(abs, u)
+    @test transfer_modes(u, ws, wsc) == u[1:3:end, :]
+    @test maximum(abs, transfer_modes(uc, wsc, ws) - u) < 1e-5 * maximum(abs, u)
+    @test transfer_modes(uc, wsc, ws) == repeat(uc, inner = (3, 1))
+    @test transfer_modes(uc, (; bvecs = wsc.bvecs), ws; c3 = true) == transfer_modes(uc, wsc, ws)
     # a start from fewer shells and an extrapolation
     (u8,), = relax_bilayer(Workspace(8, 1; flags), θ)
     (u20, E_el20, E_V20), = relax_bilayer(Workspace(20, 1; flags), θ; u0 = u8)
@@ -198,15 +251,17 @@ end
     u3, E_el3, E_V3, conv3 = relax_moire((d, u) -> stacking_energy!(V3, d, u, moire3, ws3), repeat(K1 / 2, 1, 3),
                                          chain_laplacian([k, k]), moire3, ws3; verbose = false)
     @test conv3
-    @test E_el3 ≈ 2.8292067119 atol = 1e-7
-    @test E_V3 ≈ -6.9405792468 atol = 1e-7
+    @test E_el3 + E_V3 ≈ -4.111372534987 atol = 1e-10                # reference values to rtol = 1e-10, as above
+    @test E_el3 ≈ 2.8292063339 atol = 1e-6
+    @test E_V3 ≈ -6.9405788689 atol = 1e-6
     D3 = to_grid!(ws3, u3, moire3)
     @test maximum(abs, D3[:, :, 1] - D3[:, :, 3]) < 1e-6             # mirror symmetry: the outer layers move alike
     @test maximum(abs, D3[:, :, 1] + D3[:, :, 2] + D3[:, :, 3]) < 1e-8 # and the center of mass stays put
 end
 
 @testset "per-mode compliances" begin
-    # one row of compliances per mode, as for an effective bilayer: the elastic energy, both solvers, both preconditioners
+    # one row of compliances per mode, as for an effective bilayer: the elastic energy, both solvers, both
+    # preconditioners
     ws = WorkspaceC3(12, 1; flags)
     moire = MoireGeometry(moire_matrix(1.0), ws)
     pot! = bilayer_potential(moire, ws)
@@ -273,8 +328,9 @@ end
     ws1 = Workspace(10, 1; flags)                        # all modes of the stars, three per stored amplitude
     moire1 = MoireGeometry(M, ws1)
     star(m) = (m - 1) ÷ 3 + 1
-    w = [-im * moire1.g[m] * moire1.invdotgg[m] * (u[star(m), 1] + im * u[star(m), 2]) for m in eachindex(moire1.g)]
-    wm = [im * moire1.g[m] * moire1.invdotgg[m] * (conj(u[star(m), 1]) + im * conj(u[star(m), 2])) for m in eachindex(moire1.g)]
+    cg = [-im * moire1.g[m] * moire1.invdotgg[m] for m in eachindex(moire1.g)]
+    w = [cg[m] * (u[star(m), 1] + im * u[star(m), 2]) for m in eachindex(moire1.g)]
+    wm = [-cg[m] * (conj(u[star(m), 1]) + im * conj(u[star(m), 2])) for m in eachindex(moire1.g)]
     Ex, Ey = cis.(real.(moire1.g) .* xs'), cis.(imag.(moire1.g) .* ys')
     uref = transpose(Ex) * (w .* Ey) + transpose(conj.(Ex)) * (wm .* conj.(Ey))
     uxy = grid_to_points(D, wsf, moire, xs, ys)
@@ -331,6 +387,9 @@ end
     @test_throws DimensionMismatch relax_moire(pot!, [1e-5 2e-5 3e-5], C, moire, ws; verbose = false)
     @test_throws DimensionMismatch relax_moire(pot!, K1, [1.0 0.0], moire, ws; verbose = false)
     @test_throws DimensionMismatch relax_moire(pot!, K1, C, moire, ws; u0 = zeros(ComplexF64, 3, 4), verbose = false)
+    # a geometry on as many modes in another order (the modes of another supercell would be)
+    @test_throws DimensionMismatch relax_moire(pot!, K1, C, MoireGeometry(moire_matrix(2.0), ws.bvecs[:, end:-1:1]), ws;
+                                               verbose = false)
     @test_throws ArgumentError relax_moire(pot!, K1, C, moire, ws; solver = :newton, verbose = false)
     @test_throws ArgumentError relax_moire((d, u) -> "oops", K1, C, moire, ws; verbose = false)
     @test_throws ArgumentError relax_moire((d, u) -> nothing, K1, C, moire, ws; solver = :diis, verbose = false)
@@ -345,6 +404,7 @@ end
     @test f[4, 3] ≈ 2real(sum(c))                                    # the origin
     @test f[2, 4] ≈ 2real(sum(c .* cis.(real.(moire.g) * xs[2] + imag.(moire.g) * ys[4])))
     @test length(coef_rows(Vg, " (m)")) == 5
+    @test 2layer_compliances(λ, μ) == K1
     redirect_stdout(devnull) do
         print_params("parameters", Any[("θ", 1.0, "deg"), ("N", 3), coef_rows(Vg, "")...])
     end

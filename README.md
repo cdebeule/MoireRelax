@@ -4,23 +4,28 @@
 
 <div align="justify">
 
-A Julia package for lattice relaxation in moiré materials with continuum elasticity theory. Version 0.1: the
-interface may still change before version 1.0.
+MoireRelax computes how the layers of a moiré material relax in plane, with continuum elasticity: twisted or
+mismatched stacks of graphene, hBN, transition-metal dichalcogenides and other monolayers with a hexagonal lattice.
 
-MoireRelax computes how the layers of a moiré material relax in plane. The layers are monolayers with a hexagonal
-lattice (graphene, hBN, transition-metal dichalcogenides, …), and the package minimizes the elastic energy of the
-layers plus the stacking energy of their interfaces, the interlayer energy that depends on the local stacking. It
-handles any number of layers (twisted bilayers, trilayers, stacks), with or without imposing the threefold (C3)
-rotation symmetry of the moiré. The relaxation is computed on one moiré cell with periodic boundary conditions, or on
-a supercell of several moiré cells for relaxations that break the moiré periodicity. The displacements are expanded in
-a Fourier series on the reciprocal lattice of the cell, the stacking energy is evaluated on a real-space grid, with
-fast Fourier transforms (FFT) between the two, and the total energy is minimized by preconditioned LBFGS or DIIS. The
-method is described in Refs. [1] and [2].
+![Relaxed twisted bilayer graphene at 0.6°: stacking energy, displacement and local twist angle](docs/assets/bilayer.png)
 
-- [`docs/reference.md`](docs/reference.md) documents the conventions, the method and every function.
-- [`examples/`](examples) has complete scripts for twisted bilayers and an alternating-twist trilayer
-  ([Example](#example)). The package computes the displacement fields and evaluates them at any points; plotting is
-  left to the user, and the bilayer examples show how to do it with CairoMakie.
+*Twisted bilayer graphene at 0.6°, relaxed by `examples/bilayer.jl`: the stacking energy at the relaxed stacking, the
+relative displacement of the layers, and the local twist angle, with one moiré cell (dashed) and its AA, AB and BA
+stackings.*
+
+- **Any stack.** Bilayers, trilayers and thicker stacks, of equal or different layers, with a twist, a lattice
+  mismatch or both. Each interface has its own stacking energy, and you choose the fields: the layer displacements or
+  any combination of them.
+- **Cell and symmetry.** One moiré cell, with or without the threefold (C3) symmetry, or a supercell of several moiré
+  cells for relaxations that break the moiré periodicity.
+- **Fast.** The displacements are Fourier series, the stacking energy is evaluated on a real-space grid with threaded
+  FFTs in between, and preconditioned LBFGS or DIIS minimizes the energy. A 400-shell cell, for twist angles down to
+  0.01°, relaxes in about 0.1 s with 8 threads of a 16-core desktop processor ([Example](#example)).
+- **Fields in real space.** Displacements, local twist and strain on the grid or at any points, ready to plot.
+
+The method is described in Refs. [1] and [2]. [`docs/reference.md`](docs/reference.md) documents the conventions, the
+method and every function, and [`examples/`](examples) has seven complete scripts ([Examples](#examples)). Version
+0.2 ([changes](CHANGELOG.md)): the interface may still change before version 1.0.
 
 ## Installation
 
@@ -42,8 +47,8 @@ julia --project=examples -e 'using Pkg; Pkg.instantiate()'
 julia -t auto --project=examples examples/bilayer.jl
 ```
 
-Start Julia with several threads (`-t auto`) to evaluate the stacking energy in parallel. The tests run with
-`julia --project=. -e 'using Pkg; Pkg.test()'`.
+Start Julia with several threads (`-t auto`): the stacking energy is evaluated in parallel, and the FFTs of large
+grids use up to 8 threads. The tests run with `julia --project=. -e 'using Pkg; Pkg.test()'`.
 
 ## Example
 
@@ -52,39 +57,68 @@ Twisted bilayer graphene at 1°, relaxed with C3 symmetry on the moiré cell, wi
 unit cell (not per moiré cell).
 
 ```julia
-using MoireRelax, StaticArrays
+using MoireRelax
 
-θ = 1.0                                             # twist angle (degrees)
-μ, λ = 47352.0, 69518.0 - 47352.0                   # Lamé constants of graphene (meV per monolayer cell)
-Vg = [4.064 / 2, -0.374 / 2, -0.095 / 2, 0, 0]      # stacking potential: Fourier components (meV per monolayer cell)
+# graphene [4], in meV per monolayer cell: the Lamé constants and the stacking potential (see below)
+μ, λ = 47352.0, 69518.0 - 47352.0
+V = StackingPotential(4.064 / 2, -0.374 / 2, -0.095 / 2, 0, 0)
 
-ws = WorkspaceC3(30, 1)                             # 30 shells, one field u = u1 - u2
-moire = MoireGeometry(moire_matrix(θ), ws)          # the moiré of the twist θ
-K = [2 / (λ + 2μ)  2 / μ]                           # compliances of u, for its dilation and rotation parts
-C = fill(stiffness(Vg, ws), 1, 1)                   # interface stiffness, to precondition the solver
-P = SVector{5}(Vg)                                  # the same as a static vector, for speed
-# the stacking energy, averaged over the grid, at the local stacking ϕ0 + u (ϕ0: rigid layers), and its gradient
-potential!(dVdu, u) = stacking_energy!((ϕ0, w) -> VdV_fast(ϕ0 + w, P...), dVdu, u, moire, ws)
+function relax_twisted_bilayer(θ, V, λ, μ; N_shell = 30)
+    ws = WorkspaceC3(N_shell, 1)                        # N_shell shells of modes, one field u = u1 - u2
+    moire = MoireGeometry(moire_matrix(θ), ws)          # the moiré of the twist θ (degrees)
+    K = 2layer_compliances(λ, μ)                        # compliances of u: the two layers in series
+    C = fill(stiffness(V), 1, 1)                        # interface stiffness, to precondition the solver
+    # the stacking energy at the local stacking ϕ0 + u (ϕ0: rigid layers), averaged over the grid, and its gradient
+    potential!(dVdu, u) = stacking_energy!(Interface(V), dVdu, u, moire, ws)
+    res = relax_moire(potential!, K, C, moire, ws)
+    return res, to_grid!(ws, res.u, moire)              # u_x + i u_y on a real-space grid of the moiré cell (units a)
+end
 
-u, E_el, E_V, converged = relax_moire(potential!, K, C, moire, ws)
-D = to_grid!(ws, u, moire)                          # u_x + i u_y on a real-space grid of the moiré cell (units of a)
+res, D = relax_twisted_bilayer(1.0, V, λ, μ)
 ```
 
 This prints the elastic and stacking energies (`E_el = 1.219` and `E_V = -2.738` meV per monolayer cell) and returns
-`u`, the Fourier amplitudes of the relative displacement of the layers. The scripts in [`examples/`](examples) go
-further: `bilayer.jl` relaxes a few angles and draws the relaxed moiré, `bilayer_sweep.jl` follows the Fourier
-components and the energies from 2° to 0.01°, and `trilayer.jl` relaxes the three layers of an alternating-twist
-trilayer. They write their figures and data to `output/`.
+`res.u`, the Fourier amplitudes of the relative displacement of the layers, and `D`, the displacement on the grid. On a
+desktop computer (an AMD Ryzen 9 9950X3D with 16 cores, Linux, Julia 1.13 with 8 threads), `using MoireRelax` takes
+0.3 s, the first call 0.1 s (nearly all of it compiling the script's own function) and later ones under 1 ms, and a
+relaxation at 400 shells (an 810 × 810 grid, for twist angles down to 0.01°) takes 0.1 s. `StackingPotential` stores
+its coefficients with a concrete type, so the stacking energy is evaluated as fast at the top level of a script as in a
+function, while a closure over a global vector of coefficients took 5.7 times as long.
+[`examples/readme.jl`](examples/readme.jl) is this example as a script.
+
+The parameters: λ + μ = 69518 and μ = 47352 meV per monolayer cell are the 2D bulk and shear moduli of graphene of Ref.
+[4], and the coefficients of the stacking potential are half of theirs, because the D3 form of the package
+([`docs/reference.md`](docs/reference.md)) writes each pair of opposite Fourier components as 2 cos (and drops the
+constant). `StackingPotential` holds them, `Interface(V)` is the stacking energy of an interface at the local stacking,
+`layer_compliances(λ, μ)` gives the compliances of one layer, and `stiffness(V)` the curvature of V at its minimum.
+
+## Examples
+
+The scripts in [`examples/`](examples) run from the repository root with
+`julia -t auto --project=examples examples/<script>.jl`, once their environment is installed
+([Installation](#installation)). They write their figures and data to `output/`.
+
+| Script | What it shows |
+|---|---|
+| `readme.jl` | the example above, as a script |
+| `bilayer.jl` | twisted bilayer graphene at a few angles, and a figure of the relaxed moiré (the figure above) |
+| `bilayer_sweep.jl` | the same from 2° to 0.01°, with the shells following the angle: the Fourier components and the energies against the angle |
+| `trilayer.jl` | an alternating-twist trilayer, relaxed layer by layer, and a map of the three layers |
+| `custom_model.jl` | the same trilayer in two fields of your own choice, with a check of the gradient and both solvers |
+| `supercell.jl` | the stability of the relaxed moiré on a supercell of three moiré cells |
+| `heterobilayer.jl` | graphene on hBN, with a lattice mismatch, from 2° down to no twist (Lamé constants and mismatch of Ref. [2], stacking potential of Ref. [8]) |
 
 ## References
 
 The continuum theory implemented here is developed in
 
 [1] C. De Beule, G. N. Pallewela, M. M. Al Ezzi, L. Peng, E. J. Mele, and S. Adam,
-*Theory for lattice relaxation in marginally twisted bilayers*, [arXiv:2503.19162](https://arxiv.org/abs/2503.19162) (2025).
+*Theory for lattice relaxation in marginally twisted bilayers*,
+[Phys. Rev. B **113**, L241402](https://doi.org/10.1103/vm93-prv6) (2026), [arXiv:2503.19162](https://arxiv.org/abs/2503.19162).
 
 [2] C. De Beule, Y. Lai, L. Peng, D. Bennett, and S. Adam,
-*Lattice relaxation in moiré heterobilayers*, [arXiv:2605.17805](https://arxiv.org/abs/2605.17805) (2026).
+*Lattice relaxation in moiré heterobilayers*, [arXiv:2605.17805](https://arxiv.org/abs/2605.17805) (2026),
+also the source of the Lamé constants of graphene and hBN (its Table II) in `examples/heterobilayer.jl`.
 
 It builds on earlier continuum theories of lattice relaxation in moiré materials, in particular
 
@@ -113,7 +147,9 @@ First-principles stacking energies of graphene, hBN and graphene/hBN bilayers ar
 
 [8] S. Zhou, J. Han, S. Dai, J. Sun, and D. J. Srolovitz,
 *van der Waals bilayer energetics: Generalized stacking-fault energy of graphene, boron nitride, and graphene/boron
-nitride bilayers*, [Phys. Rev. B **92**, 155438](https://doi.org/10.1103/PhysRevB.92.155438) (2015).
+nitride bilayers*, [Phys. Rev. B **92**, 155438](https://doi.org/10.1103/PhysRevB.92.155438) (2015),
+also the source of the stacking potential of graphene on hBN (the ACFDT-RPA fit of its Table III) in
+`examples/heterobilayer.jl`.
 
 The reconstruction these theories describe has been imaged, e.g., in
 
@@ -129,7 +165,8 @@ The reconstruction these theories describe has been imaged, e.g., in
 *Atomic reconstruction in twisted bilayers of transition metal dichalcogenides*,
 [Nat. Nanotechnol. **15**, 592](https://doi.org/10.1038/s41565-020-0682-9) (2020).
 
-A paper on the package itself is in preparation; how to cite it will be added here.
+A paper on the package itself is in preparation. Until then, `CITATION.cff` gives the paper to cite, Ref. [1]; GitHub
+shows it as BibTeX under "Cite this repository".
 
 ## License
 

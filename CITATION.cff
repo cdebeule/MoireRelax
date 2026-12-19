@@ -1,0 +1,67 @@
+cff-version: 1.2.0
+message: >-
+  If you use MoireRelax in your work, please cite the paper that develops the continuum theory it implements. A paper
+  on the package itself is in preparation.
+title: MoireRelax
+type: software
+authors:
+  - family-names: De Beule
+    given-names: Christophe
+version: 0.2.0
+license: MIT
+repository-code: "https://github.com/cdebeule/MoireRelax"
+abstract: >-
+  A Julia package for lattice relaxation in moiré materials with continuum elasticity theory: it minimizes the elastic
+  energy of the layers plus the stacking energy of their interfaces, for any number of layers, on a moiré cell or a
+  supercell, with or without C3 symmetry.
+keywords:
+  - moiré materials
+  - lattice relaxation
+  - continuum elasticity
+  - twisted bilayer graphene
+  - Julia
+preferred-citation:
+  type: article
+  title: Theory for lattice relaxation in marginally twisted bilayers
+  authors:
+    - family-names: De Beule
+      given-names: Christophe
+    - family-names: Pallewela
+      given-names: Gayani N.
+    - family-names: Al Ezzi
+      given-names: Mohammed M.
+    - family-names: Peng
+      given-names: Liangtao
+    - family-names: Mele
+      given-names: E. J.
+    - family-names: Adam
+      given-names: Shaffique
+  journal: Physical Review B
+  volume: 113
+  issue: 24
+  start: L241402
+  year: 2026
+  doi: 10.1103/vm93-prv6
+  url: "https://doi.org/10.1103/vm93-prv6"
+  identifiers:
+    - type: doi
+      value: 10.48550/arXiv.2503.19162
+      description: The arXiv preprint, arXiv:2503.19162
+references:
+  - type: article
+    title: Lattice relaxation in moiré heterobilayers
+    authors:
+      - family-names: De Beule
+        given-names: Christophe
+      - family-names: Lai
+        given-names: Y.
+      - family-names: Peng
+        given-names: Liangtao
+      - family-names: Bennett
+        given-names: D.
+      - family-names: Adam
+        given-names: Shaffique
+    journal: arXiv
+    year: 2026
+    doi: 10.48550/arXiv.2605.17805
+    url: "https://arxiv.org/abs/2605.17805"
