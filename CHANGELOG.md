@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- a new example, `examples/trilayer_field.jl` (pull request #14), described in `examples/README.md`: a twisted
+  trilayer of R-stacked MoS2 in a perpendicular electric field, with its polarization, field sweeps and the sliding of
+  the outer layers; the environment of the examples gains JLD2
+
 ## 0.2.1
 
 Faster grid loops and LBFGS, the same results (from pull request #13, on 0.2). A 400-shell relaxation of twisted

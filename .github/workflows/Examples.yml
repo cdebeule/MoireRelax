@@ -30,6 +30,8 @@ jobs:
         run: julia -t auto --project=examples examples/bilayer_sweep.jl
       - name: trilayer.jl
         run: julia -t auto --project=examples examples/trilayer.jl
+      - name: trilayer_field.jl
+        run: julia -t auto --project=examples examples/trilayer_field.jl
       - name: custom_model.jl
         run: julia -t auto --project=examples examples/custom_model.jl
       - name: supercell.jl

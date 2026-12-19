@@ -24,7 +24,7 @@ stackings.*
 - **Fields in real space.** Displacements, local twist and strain on the grid or at any points, ready to plot.
 
 The method is described in Refs. [1] and [2]. [`docs/reference.md`](docs/reference.md) documents the conventions, the
-method and every function, and [`examples/`](examples) has seven complete scripts ([Examples](#examples)). Version
+method and every function, and [`examples/`](examples) has eight complete scripts ([Examples](#examples)). Version
 0.2 ([changes](CHANGELOG.md)): the interface may still change before version 1.0.
 
 ## Installation
@@ -105,6 +105,7 @@ The scripts in [`examples/`](examples) run from the repository root with
 | `bilayer.jl` | twisted bilayer graphene at a few angles, and a figure of the relaxed moiré (the figure above) |
 | `bilayer_sweep.jl` | the same from 2° to 0.01°, with the shells following the angle: the Fourier components and the energies against the angle |
 | `trilayer.jl` | an alternating-twist trilayer, relaxed layer by layer, and a map of the three layers |
+| `trilayer_field.jl` | a twisted trilayer of R-stacked MoS2 (twists θ and −nθ) in a perpendicular electric field: the polarization, a field sweep with probes of other states, the sliding of the outer layers, and figures ([`examples/README.md`](examples/README.md); parameters of Refs. [4] and [12]) |
 | `custom_model.jl` | the same trilayer in two fields of your own choice, with a check of the gradient and both solvers |
 | `supercell.jl` | the stability of the relaxed moiré on a supercell of three moiré cells |
 | `heterobilayer.jl` | graphene on hBN, with a lattice mismatch, from 2° down to no twist (Lamé constants and mismatch of Ref. [2], stacking potential of Ref. [8]) |
@@ -130,7 +131,8 @@ It builds on earlier continuum theories of lattice relaxation in moiré material
 [4] S. Carr, D. Massatt, S. B. Torrisi, P. Cazeaux, M. Luskin, and E. Kaxiras,
 *Relaxation and domain formation in incommensurate two-dimensional heterostructures*,
 [Phys. Rev. B **98**, 224102](https://doi.org/10.1103/PhysRevB.98.224102) (2018),
-also the source of the parameters of twisted bilayer graphene in the example and in `examples/`.
+also the source of the parameters of twisted bilayer graphene in the example and in `examples/`, and of R-stacked MoS2
+in `examples/trilayer_field.jl`.
 
 [5] S. Dai, Y. Xiang, and D. J. Srolovitz,
 *Twisted bilayer graphene: Moiré with a twist*,
@@ -165,6 +167,13 @@ The reconstruction these theories describe has been imaged, e.g., in
 [11] A. Weston *et al.*,
 *Atomic reconstruction in twisted bilayers of transition metal dichalcogenides*,
 [Nat. Nanotechnol. **15**, 592](https://doi.org/10.1038/s41565-020-0682-9) (2020).
+
+The out-of-plane polarization of the stacking domains and its coupling to a perpendicular field are described in the
+following paper, also the source of the dipole of R-stacked MoS2 in `examples/trilayer_field.jl`:
+
+[12] D. Bennett,
+*Theory of polar domains in moiré heterostructures*,
+[Phys. Rev. B **105**, 235445](https://doi.org/10.1103/PhysRevB.105.235445) (2022).
 
 A paper on the package itself is in preparation. Until then, `CITATION.cff` gives the paper to cite, Ref. [1]; GitHub
 shows it as BibTeX under "Cite this repository".
