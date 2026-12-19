@@ -216,8 +216,12 @@ end
     @test E_Vc ≈ E_V atol = 1e-9
     wsc, ws = WorkspaceC3(20, 1; flags), Workspace(20, 1; flags)
     @test maximum(abs, to_grid!(wsc, uc, moirec) - to_grid!(ws, u, moire)) < 1e-5 * maximum(abs, ws.D)
-    # the stored C3 amplitudes are the stars' first modes
+    # the stored C3 amplitudes are the stars' first modes, and transfer_modes expands them to their stars
     @test maximum(abs, uc - u[1:3:end, :]) < 1e-5 * maximum(abs, u)
+    @test transfer_modes(u, ws, wsc) == u[1:3:end, :]
+    @test maximum(abs, transfer_modes(uc, wsc, ws) - u) < 1e-5 * maximum(abs, u)
+    @test transfer_modes(uc, wsc, ws) == repeat(uc, inner = (3, 1))
+    @test transfer_modes(uc, (; bvecs = wsc.bvecs), ws; c3 = true) == transfer_modes(uc, wsc, ws)
     # a start from fewer shells and an extrapolation
     (u8,), = relax_bilayer(Workspace(8, 1; flags), θ)
     (u20, E_el20, E_V20), = relax_bilayer(Workspace(20, 1; flags), θ; u0 = u8)

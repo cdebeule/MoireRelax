@@ -49,6 +49,10 @@ function coupling_modes(K, C, t)
     return sK, Λ, Q
 end
 
+# the row of the mode m in an array that holds either one row for all modes (K: 1 × 2nf) or one row per mode (n × 2nf);
+# also for the per-mode decompositions built from K
+@inline mode_row(A, m) = size(A, 1) == 1 ? 1 : m
+
 # coupling modes of column type t for every mode: one decomposition if K is one row for all modes, else one per mode
 coupling_modes_per_g(K, C, t, n) =
     size(K, 1) == 1 ? [coupling_modes(vec(K), C, t)] : [coupling_modes(K[m, :], C, t) for m in 1:n]
@@ -66,7 +70,7 @@ function damping!(P, K, C, L, moire)
         # V = √K_t Q and its inverse, once per decomposition (one for all modes when K is one row)
         modes = [(sK .* Q, Q' ./ sK', Λ) for (sK, Λ, Q) in coupling_modes_per_g(K, C, t, length(moire.invdotgg))]
         for m in eachindex(moire.invdotgg)
-            V, Vinv, Λ = modes[min(m, end)]
+            V, Vinv, Λ = modes[mode_row(modes, m)]
             for b in 1:nf, a in 1:nf
                 P[a, b, m, t] = sum(V[a, i] * Vinv[i, b] / (1 + L^2 * moire.invdotgg[m] * Λ[i]) for i in 1:nf)
             end
@@ -108,7 +112,7 @@ function precond(K, C, L, moire; mult = 1)
     for t in 1:2
         modes = coupling_modes_per_g(K, C, t, n)
         for m in 1:n, i in 1:nf
-            sK, Λ, Q = modes[min(m, end)]
+            sK, Λ, Q = modes[mode_row(modes, m)]
             d = sqrt(mult * (2 / L^2 + 2Λ[i] * moire.invdotgg[m]))
             for f in 1:nf
                 S[f, i, m, t] = sK[f] * Q[f, i] / d
@@ -144,7 +148,7 @@ end
 
 # u = S x (as transform!) and the elastic energy mult Σ |u|²/(K L²) of u (as elastic_energy)
 function sx_energy!(u, S, x, K, L, mult)
-    n, nf, oneK = size(u, 1), size(S, 1), size(K, 1) == 1
+    n, nf = size(u, 1), size(S, 1)
     E = 0.0
     @batch reduction = ((+, E),) for m in 1:n
         Em = 0.0
@@ -156,7 +160,7 @@ function sx_energy!(u, S, x, K, L, mult)
             end
             c = 2f - 2 + t
             u[m, c] = acc
-            Em += abs2(acc) / K[oneK ? 1 : m, c]
+            Em += abs2(acc) / K[mode_row(K, m), c]
         end
         E += Em
     end
@@ -165,13 +169,13 @@ end
 
 # the gradient ∂E/∂x = Sᵀ ∂E/∂u into the real vector G, with ∂E/∂u = mult (2u/(K L²) + dVdu) per mode
 function gradient_x!(G, S, u, dVdu, K, L, mult)
-    n, nf, oneK = size(u, 1), size(S, 1), size(K, 1) == 1
+    n, nf = size(u, 1), size(S, 1)
     @batch for m in 1:n
         for t in 1:2, f in 1:nf
             acc = zero(eltype(u))
             for i in 1:nf
                 c = 2i - 2 + t
-                acc += S[i, f, m, t] * mult * (2u[m, c] / (K[oneK ? 1 : m, c] * L^2) + dVdu[m, c])
+                acc += S[i, f, m, t] * mult * (2u[m, c] / (K[mode_row(K, m), c] * L^2) + dVdu[m, c])
             end
             k = m + (2f - 3 + t) * n
             G[2k - 1], G[2k] = real(acc), imag(acc)

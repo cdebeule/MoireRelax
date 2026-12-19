@@ -10,7 +10,7 @@ the number of modes that share each amplitude (`multiplicity(ws)`).
 function elastic_energy(u, K, L, mult = 1)
     E = 0.0
     for j in axes(u, 2), i in axes(u, 1)
-        E += abs2(u[i, j]) / K[size(K, 1) == 1 ? 1 : i, j]
+        E += abs2(u[i, j]) / K[mode_row(K, i), j]
     end
     return mult * E / L^2
 end
@@ -34,11 +34,12 @@ energy_value(E) = throw(ArgumentError("potential! must return the energy as a re
     relax_moire(potential!, K, C, moire, ws; solver = :lbfgs, u0 = ComplexF64[], label = "", verbose = true, kwargs...)
         -> (; u, E_el, E_V, converged, iterations)
 
-Minimizes E = E_el + E_V over the mode amplitudes `u` (n × 2nf, columns u_para, u_perp of each field), with
-E_el = mult Σ |u|²/(K L²) and E_V = potential!(dVdu, u), the model's stacking energy ⟨V⟩, which also fills
-dVdu = ∂⟨V⟩/∂(Re u) + i ∂⟨V⟩/∂(Im u) per mode unless dVdu === nothing. C is the Hessian of the harmonic interlayer
-energy with respect to the fields, used to precondition both solvers. The starting point is `u0` (zero if empty; it may
-come from fewer shells). With `verbose`, each call prints one line with `label`, the solver, the iterations and the
+Minimizes E = E_el + E_V over the mode amplitudes `u` (n × 2nf, columns u_para, u_perp of each field), with E_el = mult
+Σ |u|²/(K L²) and E_V = potential!(dVdu, u), the model's stacking energy ⟨V⟩, which also fills dVdu = ∂⟨V⟩/∂(Re u) + i
+∂⟨V⟩/∂(Im u) per mode unless dVdu === nothing. C is the Hessian of the harmonic interlayer energy with respect to the
+fields, used to precondition both solvers. The starting point is `u0` (zero if empty; it may come from fewer shells),
+taken row by row: a solution of a workspace of the other kind (with or without C3) or of another supercell goes through
+`transfer_modes` first. With `verbose`, each call prints one line with `label`, the solver, the iterations and the
 energies. The result is a named tuple: `u, E_el, E_V, converged = relax_moire(...)` also works.
 
   - solver = :lbfgs: rtol = 1e-6, atol = nothing, max_iter = 300, m = 5; further keywords go to `Optim.Options`

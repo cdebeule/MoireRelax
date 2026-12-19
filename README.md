@@ -4,23 +4,28 @@
 
 <div align="justify">
 
-A Julia package for lattice relaxation in moiré materials with continuum elasticity theory. Version 0.1: the
-interface may still change before version 1.0.
+MoireRelax computes how the layers of a moiré material relax in plane, with continuum elasticity: twisted or
+mismatched stacks of graphene, hBN, transition-metal dichalcogenides and other monolayers with a hexagonal lattice.
 
-MoireRelax computes how the layers of a moiré material relax in plane. The layers are monolayers with a hexagonal
-lattice (graphene, hBN, transition-metal dichalcogenides, …), and the package minimizes the elastic energy of the
-layers plus the stacking energy of their interfaces, the interlayer energy that depends on the local stacking. It
-handles any number of layers (twisted bilayers, trilayers, stacks), with or without imposing the threefold (C3)
-rotation symmetry of the moiré. The relaxation is computed on one moiré cell with periodic boundary conditions, or on
-a supercell of several moiré cells for relaxations that break the moiré periodicity. The displacements are expanded in
-a Fourier series on the reciprocal lattice of the cell, the stacking energy is evaluated on a real-space grid, with
-fast Fourier transforms (FFT) between the two, and the total energy is minimized by preconditioned LBFGS or DIIS. The
-method is described in Refs. [1] and [2].
+![Relaxed twisted bilayer graphene at 0.6°: stacking energy, displacement and local twist angle](docs/assets/bilayer.png)
 
-- [`docs/reference.md`](docs/reference.md) documents the conventions, the method and every function.
-- [`examples/`](examples) has complete scripts for twisted bilayers and an alternating-twist trilayer
-  ([Example](#example)). The package computes the displacement fields and evaluates them at any points; plotting is
-  left to the user, and the bilayer examples show how to do it with CairoMakie.
+*Twisted bilayer graphene at 0.6°, relaxed by `examples/bilayer.jl`: the stacking energy at the relaxed stacking, the
+relative displacement of the layers, and the local twist angle, with one moiré cell (dashed) and its AA, AB and BA
+stackings.*
+
+- **Any stack.** Bilayers, trilayers and thicker stacks, of equal or different layers, with a twist, a lattice
+  mismatch or both. Each interface has its own stacking energy, and you choose the fields: the layer displacements or
+  any combination of them.
+- **Cell and symmetry.** One moiré cell, with or without the threefold (C3) symmetry, or a supercell of several moiré
+  cells for relaxations that break the moiré periodicity.
+- **Fast.** The displacements are Fourier series, the stacking energy is evaluated on a real-space grid with threaded
+  FFTs in between, and preconditioned LBFGS or DIIS minimizes the energy. A 400-shell cell, for twist angles down to
+  0.01°, relaxes in about 0.1 s.
+- **Fields in real space.** Displacements, local twist and strain on the grid or at any points, ready to plot.
+
+The method is described in Refs. [1] and [2]. [`docs/reference.md`](docs/reference.md) documents the conventions, the
+method and every function, and [`examples/`](examples) has seven complete scripts ([Examples](#examples)). Version
+0.1: the interface may still change before version 1.0.
 
 ## Installation
 
@@ -72,12 +77,6 @@ end
 res, D = relax_twisted_bilayer(1.0, V, λ, μ)
 ```
 
-![Relaxed twisted bilayer graphene at 0.6°: stacking energy, displacement and local twist angle](docs/assets/bilayer.png)
-
-*Twisted bilayer graphene at 0.6°, relaxed by `examples/bilayer.jl`: the stacking energy at the relaxed stacking, the
-relative displacement of the layers, and the local twist angle, with one moiré cell (dashed) and its AA, AB and BA
-stackings. The AB and BA domains grow at the expense of AA, and the twist concentrates at the AA points.*
-
 This prints the elastic and stacking energies (`E_el = 1.219` and `E_V = -2.738` meV per monolayer cell) and returns
 `res.u`, the Fourier amplitudes of the relative displacement of the layers, and `D`, the displacement on the grid. On a
 desktop computer, `using MoireRelax` takes 0.3 s, the first call 0.03 s and later ones about 1 ms, and a relaxation at
@@ -92,12 +91,21 @@ The parameters: λ + μ = 69518 and μ = 47352 meV per monolayer cell are the 2D
 constant). `StackingPotential` holds them, `Interface(V)` is the stacking energy of an interface at the local stacking,
 `layer_compliances(λ, μ)` gives the compliances of one layer, and `stiffness(V)` the curvature of V at its minimum.
 
-The scripts in [`examples/`](examples) go further: `bilayer.jl` relaxes a few angles and draws the relaxed moiré,
-`bilayer_sweep.jl` follows the Fourier components and the energies from 2° to 0.01°, `trilayer.jl` relaxes the three
-layers of an alternating-twist trilayer, `custom_model.jl` writes the same trilayer with two fields of its own and
-checks the gradient, `supercell.jl` tests the stability of the relaxed moiré on a supercell of three moiré cells, and
-`heterobilayer.jl` relaxes graphene on hBN, with a lattice mismatch, down to no twist. They write their figures and data
-to `output/`.
+## Examples
+
+The scripts in [`examples/`](examples) run from the repository root with
+`julia -t auto --project=examples examples/<script>.jl`, once their environment is installed
+([Installation](#installation)). They write their figures and data to `output/`.
+
+| Script | What it shows |
+|---|---|
+| `readme.jl` | the example above, as a script |
+| `bilayer.jl` | twisted bilayer graphene at a few angles, and a figure of the relaxed moiré (the figure above) |
+| `bilayer_sweep.jl` | the same from 2° to 0.01°, with the shells following the angle: the Fourier components and the energies against the angle |
+| `trilayer.jl` | an alternating-twist trilayer, relaxed layer by layer, and a map of the three layers |
+| `custom_model.jl` | the same trilayer in two fields of your own choice, with a check of the gradient and both solvers |
+| `supercell.jl` | the stability of the relaxed moiré on a supercell of three moiré cells |
+| `heterobilayer.jl` | graphene on hBN, with a lattice mismatch, from 2° down to no twist |
 
 ## References
 

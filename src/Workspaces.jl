@@ -274,8 +274,8 @@ end
 """
     from_grid!(dVdu, ws, moire) -> dVdu
 
-The gradient ``\\partial\\langle V\\rangle/\\partial(\\mathrm{Re}\\,u) + i\\,\\partial\\langle V\\rangle/\\partial(\\mathrm{Im}\\,u)``
-per mode (C3: per star, the gradient of one of its modes) from the forces ``\\partial V/\\partial u_x + i\\,\\partial
+The gradient ``\\partial_{\\mathrm{Re}\\,u}\\langle V\\rangle + i\\,\\partial_{\\mathrm{Im}\\,u}\\langle V\\rangle`` per
+mode (C3: per star, the gradient of one of its modes) from the forces ``\\partial V/\\partial u_x + i\\,\\partial
 V/\\partial u_y`` on each field in `ws.D`, by one FFT in place. The adjoint of `to_grid!`.
 """
 function from_grid!(dVdu::AbstractMatrix, ws::AbstractWorkspace, moire::MoireGeometry)

@@ -56,13 +56,22 @@ open(joinpath(out, "bilayer_sweep.txt"), "w") do io
     end
 end
 
-### Figure 1: the Fourier components against the angle (the mirror pairs, e.g. (3,1) and (3,2), have the same
-### rotation and opposite dilations). With sharp walls, the rotation of the (n, 0) stars reaches 2/3.
+### Figure 1: the Fourier components against the angle. Mirror pairs of stars, e.g. (3,1) and (3,2), have the same
+### rotation and opposite dilations, so each pair gets one curve, and the dilation panel shows its first star (the stars
+### that are their own mirror image do not dilate). With sharp walls, the rotation of the (n, 0) stars reaches 2/3.
+
+# the stars grouped by their rotation: one group per mirror pair or self-mirrored star
+groups = Vector{Int}[]
+for k in 1:nstar
+    j = findfirst(g -> maximum(abs, u_perp[g[1], :] - u_perp[k, :]) <= 1e-6 * maximum(abs, u_perp), groups)
+    j === nothing ? push!(groups, [k]) : push!(groups[j], k)
+end
+star(k) = "($(bvecs[1, k]),$(bvecs[2, k]))"
 
 # labels as LaTeX strings: the parts between $ are math, the rest text; a title without math needs \text{}
 labels = (xlabelsize = 21, ylabelsize = 21, xticklabelsize = 17, yticklabelsize = 17, titlesize = 20)
 xlabel = L"$\theta$ ($^\circ$)"
-colors = resample_cmap(:viridis, nstar + 1)[1:nstar]
+colors = resample_cmap(:viridis, length(groups) + 1)[1:end-1]
 fig = Figure(size = (1150, 480), fontsize = 16)
 ax1 = Axis(fig[1, 1]; title = L"rotation, one amplitude per star $\mathbf{g}$", xlabel,
            ylabel = L"$u_\perp = L (\hat{z} \cdot \nabla \times \mathbf{u})_\mathbf{g}$",
@@ -70,14 +79,16 @@ ax1 = Axis(fig[1, 1]; title = L"rotation, one amplitude per star $\mathbf{g}$", 
 ax2 = Axis(fig[1, 2]; title = L"\text{dilation}", xlabel,
            ylabel = L"$u_\parallel = L (\nabla \cdot \mathbf{u})_\mathbf{g}$", labels...)
 hlines!(ax1, [2 / 3]; color = :gray, linestyle = :dash)
-for k in 1:nstar
-    n1, n2 = bvecs[1, k], bvecs[2, k]
-    lines!(ax1, θs, u_perp[k, :]; color = colors[k], linewidth = 2, label = L"$(%$n1, %$n2)$")
-    lines!(ax2, θs, u_para[k, :]; color = colors[k], linewidth = 2)
+for (i, g) in enumerate(groups)
+    lab = join(star.(g), ", ")
+    lines!(ax1, θs, u_perp[g[1], :]; color = colors[i], linewidth = 2, label = L"%$lab")
+    maximum(abs, u_para[g[1], :]) > 1e-6 * maximum(abs, u_para) &&
+        lines!(ax2, θs, u_para[g[1], :]; color = colors[i], linewidth = 2)
 end
-axislegend(ax1, L"$\mathbf{g} = n_1 \mathbf{g}_1 + n_2 \mathbf{g}_2$"; position = :rt, nbanks = 3, labelsize = 15)
+axislegend(ax1, L"$\mathbf{g} = n_1 \mathbf{g}_1 + n_2 \mathbf{g}_2$"; position = :rt, nbanks = 2, labelsize = 15)
 resize_to_layout!(fig)
 save(joinpath(out, "bilayer_sweep_modes.png"), fig; px_per_unit = 2)
+println("stars with one curve each (mirror pairs together): ", join((join(star.(g), " & ") for g in groups), "; "))
 
 ### Figure 2: the energies against the angle, and the energies of the walls divided by the angle. At small angles both
 ### energies go as θ, the wall length per area, so the ratios approach the energies per wall length as θ → 0; E_el/θ
