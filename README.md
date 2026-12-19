@@ -42,8 +42,8 @@ julia --project=examples -e 'using Pkg; Pkg.instantiate()'
 julia -t auto --project=examples examples/bilayer.jl
 ```
 
-Start Julia with several threads (`-t auto`) to evaluate the stacking energy in parallel. The tests run with
-`julia --project=. -e 'using Pkg; Pkg.test()'`.
+Start Julia with several threads (`-t auto`): the stacking energy is evaluated in parallel, and the FFTs of large
+grids use up to 8 threads. The tests run with `julia --project=. -e 'using Pkg; Pkg.test()'`.
 
 ## Example
 
@@ -52,29 +52,44 @@ Twisted bilayer graphene at 1°, relaxed with C3 symmetry on the moiré cell, wi
 unit cell (not per moiré cell).
 
 ```julia
-using MoireRelax, StaticArrays
+using MoireRelax
 
-θ = 1.0                                             # twist angle (degrees)
-μ, λ = 47352.0, 69518.0 - 47352.0                   # Lamé constants of graphene (meV per monolayer cell)
-Vg = [4.064 / 2, -0.374 / 2, -0.095 / 2, 0, 0]      # stacking potential: Fourier components (meV per monolayer cell)
+# graphene [4], in meV per monolayer cell: the Lamé constants and the stacking potential (see below)
+μ, λ = 47352.0, 69518.0 - 47352.0
+V = StackingPotential(4.064 / 2, -0.374 / 2, -0.095 / 2, 0, 0)
 
-ws = WorkspaceC3(30, 1)                             # 30 shells, one field u = u1 - u2
-moire = MoireGeometry(moire_matrix(θ), ws)          # the moiré of the twist θ
-K = [2 / (λ + 2μ)  2 / μ]                           # compliances of u, for its dilation and rotation parts
-C = fill(stiffness(Vg, ws), 1, 1)                   # interface stiffness, to precondition the solver
-P = SVector{5}(Vg)                                  # the same as a static vector, for speed
-# the stacking energy, averaged over the grid, at the local stacking ϕ0 + u (ϕ0: rigid layers), and its gradient
-potential!(dVdu, u) = stacking_energy!((ϕ0, w) -> VdV_fast(ϕ0 + w, P...), dVdu, u, moire, ws)
+function relax_twisted_bilayer(θ, V, λ, μ; N_shell = 30)
+    ws = WorkspaceC3(N_shell, 1)                        # N_shell shells of modes, one field u = u1 - u2
+    moire = MoireGeometry(moire_matrix(θ), ws)          # the moiré of the twist θ (degrees)
+    K = 2layer_compliances(λ, μ)                        # compliances of u: the two layers in series
+    C = fill(stiffness(V), 1, 1)                        # interface stiffness, to precondition the solver
+    # the stacking energy at the local stacking ϕ0 + u (ϕ0: rigid layers), averaged over the grid, and its gradient
+    potential!(dVdu, u) = stacking_energy!(Interface(V), dVdu, u, moire, ws)
+    res = relax_moire(potential!, K, C, moire, ws)
+    return res, to_grid!(ws, res.u, moire)              # u_x + i u_y on a real-space grid of the moiré cell (units a)
+end
 
-u, E_el, E_V, converged = relax_moire(potential!, K, C, moire, ws)
-D = to_grid!(ws, u, moire)                          # u_x + i u_y on a real-space grid of the moiré cell (units of a)
+res, D = relax_twisted_bilayer(1.0, V, λ, μ)
 ```
 
 This prints the elastic and stacking energies (`E_el = 1.219` and `E_V = -2.738` meV per monolayer cell) and returns
-`u`, the Fourier amplitudes of the relative displacement of the layers. The scripts in [`examples/`](examples) go
-further: `bilayer.jl` relaxes a few angles and draws the relaxed moiré, `bilayer_sweep.jl` follows the Fourier
-components and the energies from 2° to 0.01°, and `trilayer.jl` relaxes the three layers of an alternating-twist
-trilayer. They write their figures and data to `output/`.
+`res.u`, the Fourier amplitudes of the relative displacement of the layers, and `D`, the displacement on the grid. The
+relaxation takes about a millisecond once compiled, and one at 400 shells (an 810 × 810 grid, for twist angles down to
+0.01°) about 0.1 s with 8 threads on a desktop computer. The work is in a function because Julia compiles functions,
+while code at the top level of a script runs several times slower; [`examples/readme.jl`](examples/readme.jl) is this
+example as a script.
+
+The parameters: λ + μ = 69518 and μ = 47352 meV per monolayer cell are the 2D bulk and shear moduli of graphene of Ref.
+[4], and the coefficients of the stacking potential are half of theirs, because the D3 form of the package
+([`docs/reference.md`](docs/reference.md)) writes each pair of opposite Fourier components as 2 cos (and drops the
+constant). `StackingPotential` holds them, `Interface(V)` is the stacking energy of an interface at the local stacking,
+`layer_compliances(λ, μ)` gives the compliances of one layer, and `stiffness(V)` the curvature of V at its minimum.
+
+The scripts in [`examples/`](examples) go further: `bilayer.jl` relaxes a few angles and draws the relaxed moiré,
+`bilayer_sweep.jl` follows the Fourier components and the energies from 2° to 0.01°, `trilayer.jl` relaxes the three
+layers of an alternating-twist trilayer, `custom_model.jl` writes the same trilayer with two fields of its own and
+checks the gradient, and `supercell.jl` tests the stability of the relaxed moiré on a supercell of three moiré cells.
+They write their figures and data to `output/`.
 
 ## References
 

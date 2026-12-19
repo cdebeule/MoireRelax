@@ -6,39 +6,43 @@
 # Run from the repository root with `julia -t auto --project=examples examples/bilayer_sweep.jl`. The figures and the
 # data are written to output/: bilayer_sweep_modes.png, bilayer_sweep_energies.png and bilayer_sweep.txt.
 
-using MoireRelax, StaticArrays, Printf, CairoMakie
-using MoireRelax: FFTW
+using MoireRelax, Printf, CairoMakie
 
-# graphene (Carr et al., Phys. Rev. B 98, 224102 (2018)): Lamé constants and the Fourier components of the stacking
-# potential, in meV per monolayer cell
+# graphene (Carr et al., Phys. Rev. B 98, 224102 (2018)), in meV per monolayer cell: the Lamé constants (λ + μ is the
+# 2D bulk modulus, μ the shear modulus) and the stacking potential (Carr's coefficients halved, see the README)
 const μ, λ = 47352.0, 69518.0 - 47352.0
-const Vg = [4.064 / 2, -0.374 / 2, -0.095 / 2, 0.0, 0.0]
-const P = SVector{5}(Vg)
-const K = [2 / (λ + 2μ)  2 / μ]                         # compliances of u = u1 - u2 (the two layers in series)
-const V_AB = first(VdV_fast(minimum_stacking(Vg), P...))  # the stacking energy of the AB domains
+const V = StackingPotential(4.064 / 2, -0.374 / 2, -0.095 / 2, 0, 0)
+const V_AB = first(V(minimum_stacking(V)))             # the stacking energy of the AB domains
 
 nshell(θ) = max(20, ceil(Int, 4 / θ))                   # shells that resolve the walls at the angle θ (degrees)
 padrows(u, n) = vcat(u, zeros(ComplexF64, n - size(u, 1), size(u, 2)))   # a solution of fewer shells on n modes
 
-### Sweep: the angles downward, each started from the extrapolation of the last three solutions
+# relaxations at the angles θs (degrees, downward), each started from the extrapolation of the last three solutions;
+# a new workspace (and grid) at each angle, whose FFTs are planned in about a millisecond
+function sweep(θs)
+    K = 2layer_compliances(λ, μ)                        # compliances of u = u1 - u2: the two layers in series
+    C = fill(stiffness(V), 1, 1)                        # interface stiffness, preconditions the solver
+    sols, E_el, E_V = Matrix{ComplexF64}[], Float64[], Float64[]
+    for (i, θ) in enumerate(θs)
+        ws = WorkspaceC3(nshell(θ), 1)
+        moire = MoireGeometry(moire_matrix(θ), ws)
+        potential!(dVdu, u) = stacking_energy!(Interface(V), dVdu, u, moire, ws)
+        n, prev = size(ws.bvecs, 2), max(1, i - 3):i-1
+        u0 = extrapolate(θ, θs[prev], [padrows(sols[j], n) for j in prev])
+        res = relax_moire(potential!, K, C, moire, ws; u0, label = @sprintf("θ = %.3f°  %3d shells", θ, nshell(θ)))
+        push!(sols, res.u)
+        push!(E_el, res.E_el)
+        push!(E_V, res.E_V)
+    end
+    return sols, E_el, E_V
+end
+
+### Sweep: the angles downward
 
 θs = [2.0:-0.05:0.1; [0.08, 0.06, 0.05, 0.04, 0.03, 0.02, 0.015, 0.01]]
-nstar = 15                                              # the stars of the first 5 shells are plotted
-sols, E_el, E_V = Matrix{ComplexF64}[], Float64[], Float64[]
-bvecs = Matrix{Int}(undef, 2, 0)
-for (i, θ) in enumerate(θs)
-    ws = WorkspaceC3(nshell(θ), 1; flags = FFTW.ESTIMATE)  # a new grid at each angle, planned quickly
-    moire = MoireGeometry(moire_matrix(θ), ws)
-    C = fill(stiffness(Vg, ws), 1, 1)
-    potential!(dVdu, u) = stacking_energy!((ϕ0, w) -> VdV_fast(ϕ0 + w, P...), dVdu, u, moire, ws)
-    n, prev = size(ws.bvecs, 2), max(1, i - 3):i-1
-    u0 = extrapolate(θ, θs[prev], [padrows(sols[j], n) for j in prev])
-    res = relax_moire(potential!, K, C, moire, ws; u0, label = @sprintf("θ = %.3f°  %3d shells", θ, nshell(θ)))
-    push!(sols, res.u)
-    push!(E_el, res.E_el)
-    push!(E_V, res.E_V)
-    global bvecs = ws.bvecs[:, 1:nstar]                 # the same first stars at every angle (ordered by shell)
-end
+sols, E_el, E_V = @time sweep(θs)
+bvecs = WorkspaceC3(5, 1).bvecs                        # the 15 stars of the first 5 shells, the first stars of every
+nstar = size(bvecs, 2)                                  # workspace (by shell): their amplitudes are plotted
 # the amplitudes are real here (a pure twist of a symmetric bilayer); columns: the angles
 u_perp = [real(sols[i][k, 2]) for k in 1:nstar, i in eachindex(θs)]   # rotation, u⊥ = L (ẑ⋅∇×u)_g
 u_para = [real(sols[i][k, 1]) for k in 1:nstar, i in eachindex(θs)]   # dilation, u∥ = L (∇⋅u)_g

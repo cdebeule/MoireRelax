@@ -30,6 +30,12 @@ jobs:
         run: julia -t auto --project=examples examples/bilayer_sweep.jl
       - name: trilayer.jl
         run: julia -t auto --project=examples examples/trilayer.jl
+      - name: custom_model.jl
+        run: julia -t auto --project=examples examples/custom_model.jl
+      - name: supercell.jl
+        run: julia -t auto --project=examples examples/supercell.jl
+      - name: readme.jl
+        run: julia -t auto --project=examples examples/readme.jl
       - uses: actions/upload-artifact@v4
         with:
           name: output
