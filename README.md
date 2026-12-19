@@ -95,8 +95,9 @@ constant). `StackingPotential` holds them, `Interface(V)` is the stacking energy
 The scripts in [`examples/`](examples) go further: `bilayer.jl` relaxes a few angles and draws the relaxed moiré,
 `bilayer_sweep.jl` follows the Fourier components and the energies from 2° to 0.01°, `trilayer.jl` relaxes the three
 layers of an alternating-twist trilayer, `custom_model.jl` writes the same trilayer with two fields of its own and
-checks the gradient, and `supercell.jl` tests the stability of the relaxed moiré on a supercell of three moiré cells.
-They write their figures and data to `output/`.
+checks the gradient, `supercell.jl` tests the stability of the relaxed moiré on a supercell of three moiré cells, and
+`heterobilayer.jl` relaxes graphene on hBN, with a lattice mismatch, down to no twist. They write their figures and data
+to `output/`.
 
 ## References
 

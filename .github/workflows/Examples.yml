@@ -34,6 +34,8 @@ jobs:
         run: julia -t auto --project=examples examples/custom_model.jl
       - name: supercell.jl
         run: julia -t auto --project=examples examples/supercell.jl
+      - name: heterobilayer.jl
+        run: julia -t auto --project=examples examples/heterobilayer.jl
       - name: readme.jl
         run: julia -t auto --project=examples examples/readme.jl
       - uses: actions/upload-artifact@v4
