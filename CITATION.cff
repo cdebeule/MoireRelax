@@ -7,7 +7,7 @@ type: software
 authors:
   - family-names: De Beule
     given-names: Christophe
-version: 0.1.0
+version: 0.2.0
 license: MIT
 repository-code: "https://github.com/cdebeule/MoireRelax"
 abstract: >-

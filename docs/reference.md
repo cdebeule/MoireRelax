@@ -187,7 +187,10 @@ two FFT plans: by default, Julia's threads up to 8 on grids of at least 180 poin
 smaller grids, where threaded FFTs were often slower than serial ones. On the test machine (16 cores, in a sandbox),
 FFTs with more than 8 threads were much slower than with 8. Polyester's worker tasks, which run the threaded loops, keep
 spinning for a while after a loop and hold the threads that FFTW's tasks need, so the workspace puts them to sleep
-(`ThreadingUtilities.sleep_all_tasks()`) before each threaded FFT; without it, threaded FFTs gave no speedup.
+(`ThreadingUtilities.sleep_all_tasks()`) before each threaded FFT; without it, threaded FFTs gave no speedup. It does so
+only when it can first reserve all of these tasks, as a threaded loop reserves them: a task put to sleep while another
+relaxation running at the same time hands it part of a loop would skip that part. When some are taken, by another
+relaxation or by a threaded loop around this one, the FFT runs without putting them to sleep, correctly but more slowly.
 
 Scripts use the fields `ws.lattice`, `ws.N`, `ws.nf`, `ws.bvecs`, `ws.ϕ0` (the rigid disregistry $s_1 a_1 + s_2 a_2$ on
 the grid), `ws.fft_threads` and, with C3, `ws.orb`. A workspace owns its FFT buffers (`ws.W`, `ws.D`), which every

@@ -6,6 +6,7 @@ module MoireRelax
 using LinearAlgebra, StaticArrays, Printf, Polyester, FFTW, Optim
 using NLSolversBase: OnceDifferentiable, only_fg!
 using PrecompileTools: @compile_workload
+using PolyesterWeave: request_threads, free_threads!
 using ThreadingUtilities: sleep_all_tasks
 
 export Optim # scripts can call Optim.converged(res), Optim.minimizer(res), …

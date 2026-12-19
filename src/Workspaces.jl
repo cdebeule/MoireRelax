@@ -168,8 +168,18 @@ fft_thread_count(ws::Union{Workspace,WorkspaceC3}) = ws.fft_threads
 fft_thread_count(::AbstractWorkspace) = 1
 
 # Polyester's tasks keep their threads busy for a while after a loop: before an FFT on several threads, put them to
-# sleep so that FFTW's tasks get the threads (as ThreadingUtilities advises; without it, threaded FFTs were no faster)
-before_fft(ws::AbstractWorkspace) = (fft_thread_count(ws) > 1 && sleep_all_tasks(); nothing)
+# sleep so that FFTW's tasks get the threads (as ThreadingUtilities advises; without it, threaded FFTs were no faster).
+# sleep_all_tasks must not meet a loop that is handing a task its part, which the task would then skip: with relaxations
+# running at the same time, most evaluations came out wrong. So the tasks are first reserved, as @batch reserves them,
+# and put to sleep only if all of them were free; if some are taken (by another relaxation running at the same time, or
+# by a loop around this one), this FFT runs without the gain
+function before_fft(ws::AbstractWorkspace)
+    fft_thread_count(ws) > 1 || return nothing
+    threads, torelease = request_threads(Threads.nthreads() - 1)
+    sum(length, threads; init = 0) == Threads.nthreads() - 1 && sleep_all_tasks()
+    free_threads!(torelease)
+    return nothing
+end
 
 """
     grid_orbits(lattice, N)
@@ -201,7 +211,7 @@ The displacement fields on the grid of `ws`, ``u_x + i u_y`` (units a) of each f
 mode amplitudes `u` (columns u_para, u_perp of each field; reference, Conventions), by one FFT. Overwrites `ws.W` and
 `ws.D`.
 """
-function to_grid!(ws::AbstractWorkspace, u::AbstractMatrix, moire::MoireGeometry)
+function to_grid!(ws::Union{Workspace,WorkspaceC3}, u::AbstractMatrix, moire::MoireGeometry)
     (; W, D, pB, nf, kp, km) = ws
     (; g, invdotgg) = moire
     mult = multiplicity(ws)
@@ -227,7 +237,7 @@ stored mode (C3: per star, the same coefficient on its three modes), by one FFT 
 overwrites). For the dilation and the rotation of a field with the amplitudes `u`, use `u[:, 2f - 1] / L` and
 `u[:, 2f] / L` (reference, Conventions). Returns a new array.
 """
-function scalar_to_grid!(ws::AbstractWorkspace, c::AbstractVector, moire::MoireGeometry)
+function scalar_to_grid!(ws::Union{Workspace,WorkspaceC3}, c::AbstractVector, moire::MoireGeometry)
     (; W, D, pB, kp, km) = ws
     length(c) == length(moire.g) ||
         throw(DimensionMismatch("one coefficient per mode: got $(length(c)) for $(length(moire.g)) modes"))
@@ -277,7 +287,7 @@ The gradient ``\\partial_{\\mathrm{Re}\\,u}\\langle V\\rangle + i\\,\\partial_{\
 mode (C3: per star, the gradient of one of its modes) from the forces ``\\partial V/\\partial u_x + i\\,\\partial
 V/\\partial u_y`` on each field in `ws.D`, by one FFT in place. The adjoint of `to_grid!`.
 """
-function from_grid!(dVdu::AbstractMatrix, ws::AbstractWorkspace, moire::MoireGeometry)
+function from_grid!(dVdu::AbstractMatrix, ws::Union{Workspace,WorkspaceC3}, moire::MoireGeometry)
     (; D, pF, nf, kp, km) = ws
     (; g, invdotgg) = moire
     N2 = length(ws.ϕ0) # number of grid points
@@ -304,7 +314,7 @@ per mode, from the local energy `f(ϕ0, u_1, …, u_nf) -> (V, ∂V/∂u_1, …,
 the rigid disregistry ϕ0 and the fields u_f), e.g. `Interface(V)` for a bilayer. The grid points are shared out between
 the threads, so `f` must not write to shared state. WorkspaceC3 evaluates f on one point per C3 orbit (reference).
 """
-function stacking_energy!(f::F, dVdu, u, moire, ws::AbstractWorkspace) where {F}
+function stacking_energy!(f::F, dVdu, u, moire, ws::Union{Workspace,WorkspaceC3}) where {F}
     D = to_grid!(ws, u, moire)
     E = _stacking_energy!(f, D, ws, Val(ws.nf))::Float64   # Val: the number of fields is known when compiling the loop
     dVdu === nothing || from_grid!(dVdu, ws, moire)
