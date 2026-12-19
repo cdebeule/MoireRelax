@@ -114,7 +114,8 @@ end
     @test WorkspaceC3(100, 1; flags).fft_threads == min(Threads.nthreads(), 8)   # 210 × 210: threaded FFTs
     @test occursin("165 modes", sprint(show, ws)) && occursin("55 stars", sprint(show, wsC3))
     # the C3 orbits cover the grid once
-    N = wsC3.N
+    N = wsC3.N[1]
+    @test wsC3.N == ws.N == (N, N) && Workspace(3, 1; S = [2 0; 0 1], flags).N isa NTuple{2,Int}
     orb = grid_orbits(Hexagonal(), N)
     @test sort(unique(vec(orb))) == 1:N^2
     @test sum(length(unique(col)) for col in eachcol(orb)) == N^2
@@ -127,8 +128,8 @@ end
     moire = MoireGeometry(moire_matrix(1.0), ws)
     n = size(ws.bvecs, 2)
     u, du = randn(ComplexF64, n, 2), randn(ComplexF64, n, 2)
-    F = randn(ComplexF64, ws.N, ws.N)                           # forces on the grid
-    E(u) = real(sum(conj(F) .* to_grid!(ws, u, moire))) / ws.N^2
+    F = randn(ComplexF64, ws.N)                                 # forces on the grid
+    E(u) = real(sum(conj(F) .* to_grid!(ws, u, moire))) / prod(ws.N)
     ws.D .= F
     dVdu = from_grid!(zeros(ComplexF64, n, 2), ws, moire)
     @test real(sum(conj(dVdu) .* du)) ≈ E(u + du) - E(u) rtol = 1e-8

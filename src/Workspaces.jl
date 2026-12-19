@@ -1,12 +1,12 @@
 # Workspaces without symmetry (Workspace, also for supercells) and with C3 symmetry (WorkspaceC3): the modes, the
 # real-space grid of the cell, the FFTs between them and the stacking energy on the grid (C3, supercells: reference)
 
-struct Workspace{LAT<:Lattice,T,B,NI,PB,PF} <: AbstractWorkspace
+struct Workspace{LAT<:Lattice,T,B,PB,PF} <: AbstractWorkspace
     lattice::LAT                    # the monolayer lattice
     nf::Int                         # number of displacement fields on the grid
     S::Matrix{Int}                  # supercell vectors (columns) in units of the moiré lattice vectors; I: moiré cell
     bvecs::Matrix{B}                # moiré reciprocal coordinates (n1, n2) of the representative wavevectors
-    N::NI                           # grid points per direction (a supercell: (N1, N2))
+    N::NTuple{2,Int}                # grid points per direction, (N1, N2)
     kp::Vector{CartesianIndex{2}}   # array position of +g_m
     km::Vector{CartesianIndex{2}}   # array position of -g_m
     ϕ0::Matrix{SVector{2,T}}        # rigid disregistry s1 a1 + s2 a2 on the grid
@@ -22,7 +22,7 @@ struct WorkspaceC3{LAT<:Lattice,T,PB,PF} <: AbstractWorkspace
     lattice::LAT                    # the monolayer lattice
     nf::Int                         # number of displacement fields on the grid
     bvecs::Matrix{Int}              # one representative (n1, n2) per star {g, Rg, R²g}
-    N::Int                          # grid points per direction
+    N::NTuple{2,Int}                # grid points per direction, (N, N)
     kp::Matrix{CartesianIndex{2}}   # array position of +R^(r-1) g_m: kp[r, m]
     km::Matrix{CartesianIndex{2}}   # array position of -R^(r-1) g_m: km[r, m]
     ϕ0::Matrix{SVector{2,T}}        # rigid disregistry s1 a1 + s2 a2 on the grid
@@ -52,14 +52,13 @@ shells of the moiré reciprocal lattice, by shell, and an N1 × N2 grid of the s
 `flags` goes to the FFT plans (`FFTW.MEASURE`: faster FFTs, but planning takes a while for each new grid size).
 `fft_threads` sets the threads of the FFTs; by default, Julia's threads up to 8 on grids of at least 180 points per
 direction and one thread on smaller grids, where threads made the FFTs slower. The fields `lattice`, `nf`, `S`, `bvecs`
-(the reciprocal coordinates of the modes, one per column), `N`, `ϕ0` (the rigid disregistry on the grid) and
-`fft_threads` are part of the interface; the FFT buffers `W` and `D` are owned by the workspace, so use one workspace
-per concurrent relaxation.
+(the reciprocal coordinates of the modes, one per column), `N` (the grid points per direction, `(N1, N2)`), `ϕ0` (the
+rigid disregistry on the grid) and `fft_threads` are part of the interface; the FFT buffers `W` and `D` are owned by the
+workspace, so use one workspace per concurrent relaxation.
 """
 function Workspace(N_shell::Integer, nf::Integer, N::Integer = 0; lattice::Lattice = Hexagonal(), S = nothing, kw...)
     w = workspace_fields(1, lattice, N_shell, nf, N, S; kw...)
-    return Workspace(lattice, nf, w.S, w.bvecs, S === nothing ? w.Ns[1] : w.Ns, vec(w.kp), vec(w.km), w.ϕ0, w.W, w.D,
-                     w.pB, w.pF, w.fft_threads)
+    return Workspace(lattice, nf, w.S, w.bvecs, w.Ns, vec(w.kp), vec(w.km), w.ϕ0, w.W, w.D, w.pB, w.pF, w.fft_threads)
 end
 
 """
@@ -72,7 +71,7 @@ from `grid_orbits`). About three times fewer modes and grid points; for the moir
 function WorkspaceC3(N_shell::Integer, nf::Integer, N::Integer = 0; lattice::Lattice = Hexagonal(), S = nothing, kw...)
     # S only to say clearly that a supercell needs Workspace (workspace_fields throws for it)
     w = workspace_fields(3, lattice, N_shell, nf, N, S; kw...)
-    return WorkspaceC3(lattice, nf, w.bvecs, w.Ns[1], w.kp, w.km, w.ϕ0, w.W, w.D, w.pB, w.pF,
+    return WorkspaceC3(lattice, nf, w.bvecs, w.Ns, w.kp, w.km, w.ϕ0, w.W, w.D, w.pB, w.pF,
                        grid_orbits(lattice, w.Ns[1]), w.fft_threads)
 end
 
@@ -126,14 +125,14 @@ end
 default_fft_threads(Ns) = minimum(Ns) >= 180 ? min(Threads.nthreads(), 8) : 1
 
 function Base.show(io::IO, ws::Workspace)
-    print(io, "Workspace(", size(ws.bvecs, 2), " modes, ", join(size(ws.ϕ0), "×"), " grid, ", ws.nf,
+    print(io, "Workspace(", size(ws.bvecs, 2), " modes, ", join(ws.N, "×"), " grid, ", ws.nf,
           ws.nf == 1 ? " field" : " fields")
     ws.S == [1 0; 0 1] || print(io, ", supercell ", ws.S)
     print(io, ", ", ws.fft_threads, ws.fft_threads == 1 ? " FFT thread)" : " FFT threads)")
 end
 
 function Base.show(io::IO, ws::WorkspaceC3)
-    print(io, "WorkspaceC3(", size(ws.bvecs, 2), " stars, ", ws.N, "×", ws.N, " grid, ", ws.nf,
+    print(io, "WorkspaceC3(", size(ws.bvecs, 2), " stars, ", join(ws.N, "×"), " grid, ", ws.nf,
           ws.nf == 1 ? " field, " : " fields, ", ws.fft_threads, ws.fft_threads == 1 ? " FFT thread)" : " FFT threads)")
 end
 

@@ -296,10 +296,10 @@ $\det S$ is the number of moiré cells. `S = nothing` (the default) is the moir�
   fractional ones between them. `ws.bvecs` holds $x$ (floats), one of each $\pm g$, all those within `N_shell` shells of the moiré reciprocal
   lattice (the resolution of the moiré cell), ordered by shell (`supercell_wavevectors(lattice, S, N_shell)` returns $m$
   and $x$).
-- Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size $\ge \mathrm{pad}(2 \max |m_i| + 1)$
-  (`ws.N = (N1, N2)`; one `N` gives $N \times N$). At the grid point $t$ (supercell coordinates), the moiré coordinates are
-  $s = S t$ and the rigid disregistry $\phi_0 = s_1 a_1 + s_2 a_2$; with $g \cdot r = 2\pi\, m \cdot t$, the FFT index of
-  a mode is $m \bmod N$.
+- Grid: $N_1 \times N_2$ points of the supercell, $N_i$ the smallest FFT-friendly size
+  $\ge \mathrm{pad}(2 \max |m_i| + 1)$ (`ws.N = (N1, N2)`, as for every workspace; one `N` gives $N \times N$). At the
+  grid point $t$ (supercell coordinates), the moiré coordinates are $s = S t$ and the rigid disregistry
+  $\phi_0 = s_1 a_1 + s_2 a_2$; with $g \cdot r = 2\pi\, m \cdot t$, the FFT index of a mode is $m \bmod N$.
 - Everything else (`MoireGeometry`, `stacking_energy!`, `relax_moire` with both solvers, the harmonic model) works per
   mode and per grid point, so it takes a supercell workspace as it is. Energies stay per monolayer cell, so they compare
   directly between cells. `WorkspaceC3` is for the moiré cell only.
