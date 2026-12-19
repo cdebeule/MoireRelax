@@ -70,13 +70,13 @@ ax3 = Axis(fig[1, 5]; title = L"local twist angle $\theta + \frac{1}{2} \hat{z} 
            xlabel = L"x / L", limits = lim, yticklabelsvisible = false, labels...)
 Colorbar(fig[1, 6], heatmap!(ax3, xs, ys, twistxy; colormap = :viridis); label = L"$\theta_\mathrm{loc}$ ($^\circ$)",
          labelsize = 21, ticklabelsize = 17)
-# the moiré cell at the origin, r = s1 L1 + s2 L2 for 0 ≤ s1, s2 ≤ 1, and its stackings: the rigid disregistry is
-# s1 a1 + s2 a2 (cell_coordinates), so AA is at s = (0, 0), AB at (1/3, 1/3) and BA at (2/3, 2/3)
+# a moiré cell, the rhombus of the lattice vectors L1 and L2 - L1, and its stackings: at r = s1 L1 + s2 L2 the rigid
+# disregistry is s1 a1 + s2 a2 (cell_coordinates), so AA is at the corners, AB at s = (1/3, 1/3) and BA at (-1/3, 2/3)
 A = 2π * inv(transpose(moire.G))                        # the moiré lattice vectors L1, L2 (columns, units of L)
-cell = [Point2f(A * s) for s in ([0, 0], [1, 0], [1, 1], [0, 1], [0, 0])]
+cell = [Point2f(A * s) for s in ([0, 0], [1, 0], [0, 1], [-1, 1], [0, 0])]
 for ax in (ax1, ax2, ax3)
     lines!(ax, cell; color = :white, linewidth = 1.5, linestyle = :dash)
-    for (name, s) in (("AA", [0, 0]), ("AB", [1, 1] / 3), ("BA", [2, 2] / 3))
+    for (name, s) in (("AA", [0, 0]), ("AB", [1, 1] / 3), ("BA", [-1, 2] / 3))
         text!(ax, Point2f(A * s); text = name, align = (:center, :center), fontsize = 16, font = :bold,
               color = :white, strokecolor = :black, strokewidth = 1)
     end

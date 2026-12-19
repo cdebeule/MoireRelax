@@ -1,8 +1,8 @@
 # Twisted bilayer graphene swept over the twist angle, 2° to 0.01°: the Fourier components of the relaxation,
 # the rotation and the dilation of u = u1 - u2 with one amplitude per C3 star, and the energies against the angle.
 # The number of shells follows the angle (N_shell θ ≳ 4 for the domain walls, which converges the energies to about
-# 1e-7 meV per monolayer cell), so the smallest angles use 400 shells on an 810² grid; the whole sweep takes a few
-# seconds.
+# 1e-7 meV per monolayer cell), so the smallest angles use 400 shells on an 810² grid; the whole sweep takes about a
+# second with 8 threads.
 # Run from the repository root with `julia -t auto --project=examples examples/bilayer_sweep.jl`. The figures and the
 # data are written to output/: bilayer_sweep_modes.png, bilayer_sweep_energies.png and bilayer_sweep.txt.
 
