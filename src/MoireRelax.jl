@@ -44,7 +44,7 @@ include("Utilities.jl")     # extrapolate, print_params, coef_rows, field_synthe
 # internals that packages building on MoireRelax use (reference, Building on MoireRelax): public, not exported
 @static if VERSION >= v"1.11.0-DEV.469"
     eval(Expr(:public, :harmonics, :series, :series_value, :shell, :cell_modes, :grid_index, :cell_disregistry,
-              :supercell_matrix))
+              :supercell_matrix, :sincos2pi, :CHUNK, :nchunks, :chunk))
 end
 
 include("Precompile.jl")    # workload run while the package is precompiled

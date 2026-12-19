@@ -585,7 +585,9 @@ Packages that extend MoireRelax, e.g. with out-of-plane displacements or another
 functions and these internals, which are declared `public` (Julia 1.11 and later): `harmonics`, `series` and
 `series_value` (the D3 series at a disregistry, [Geometry and stacking potential](#geometry-and-stacking-potential)),
 `shell`, `cell_modes`, `grid_index` and `cell_disregistry` (the modes, grid and rigid disregistry of a cell,
-[Supercells](#supercells)), and `supercell_matrix`. A new workspace type is a subtype of `AbstractWorkspace` and adds
+[Supercells](#supercells)), `supercell_matrix`, and `sincos2pi`, `CHUNK`, `nchunks` and `chunk` (the branch-free
+sines and cosines and the chunks of the grid loops, [Stacking energy on the grid](#stacking-energy-on-the-grid)). A
+new workspace type is a subtype of `AbstractWorkspace` and adds
 its methods to `to_grid!` and `supercell_matrix`; MoireRelax's `to_grid!`, `scalar_to_grid!`, `from_grid!` and
 `stacking_energy!` take its own workspaces only (they need their buffers and plans). A change of any of these is a
 breaking change of the package.
