@@ -5,6 +5,7 @@ module MoireRelax
 
 using LinearAlgebra, StaticArrays, Printf, Polyester, FFTW, Optim
 using NLSolversBase: OnceDifferentiable, only_fg!
+import LineSearches
 using PrecompileTools: @compile_workload
 using PolyesterWeave: request_threads, free_threads!
 using ThreadingUtilities: sleep_all_tasks
@@ -18,7 +19,7 @@ export AbstractWorkspace, Workspace, WorkspaceC3, make_bvecs, multiplicity, grid
 export to_grid!, from_grid!, stacking_energy!
 export coupling_laplacian, chain_laplacian, coupling_modes, damping!, damped_step!, precond, transform!
 export MixerDIIS, mix!, get_error
-export relax_moire, elastic_energy, layer_compliances, minimize_lbfgs, check_gradient
+export relax_moire, elastic_energy, layer_compliances, minimize_lbfgs, LBFGSResult, check_gradient
 export supercell_wavevectors, transfer_modes, moire_periodic, supercell_fraction, field_synthesizer
 export scalar_to_grid!, grid_to_points, cell_coordinates, rigid_disregistry
 

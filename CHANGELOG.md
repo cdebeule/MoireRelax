@@ -1,5 +1,18 @@
 # Changes
 
+## 0.2.1
+
+Faster grid loops and LBFGS, the same results (from pull request #13, on 0.2):
+
+- `sincos2pi`: the sine and cosine of $2\pi s$ without branches (an exact reduction of $s$ and openlibm's kernels,
+  within 2 ulp), used by `harmonics`, so that the grid loops of `stacking_energy!` vectorize
+- the grid loops run over chunks of consecutive points (at most 512, at least one per thread while a chunk keeps
+  64), each a `@simd ivdep` loop
+- `minimize_lbfgs` runs Optim's LBFGS iterations (its defaults, Hager–Zhang line search, restarts and stopping rules)
+  in a loop of its own without Optim's copies of every vector, and returns an `LBFGSResult` on which Optim's
+  accessors work; with keywords for `Optim.Options`, Optim runs as before
+- LineSearches is a direct dependency (it came with Optim already)
+
 ## 0.2.0
 
 Faster threaded evaluation, FFT plans in about a millisecond, a simpler way to pass the stacking potential, and

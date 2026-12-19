@@ -83,7 +83,7 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 | `src/Workspaces.jl` | `Workspace` (also for supercells) and `WorkspaceC3`: the modes, the real-space grid of the cell and the FFTs between them (`to_grid!`, `from_grid!`, `scalar_to_grid!`); C3 orbits (`grid_orbits`); the stacking energy on the grid (`stacking_energy!`); interpolation of grid fields to points (`grid_to_points`) |
 | `src/Harmonic.jl` | the harmonic model of the interlayer coupling: coupling matrices (`coupling_laplacian`, `chain_laplacian`), DIIS damping (`damping!`, `damped_step!`), LBFGS change of variables (`precond`, `transform!`) |
 | `src/DIIS.jl` | DIIS (Pulay) mixing: `MixerDIIS`, `mix!`, `get_error` |
-| `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `layer_compliances`, `minimize_lbfgs`, `check_gradient` |
+| `src/Relax.jl` | `relax_moire`: minimization of the elastic plus stacking energy by LBFGS or DIIS; `elastic_energy`, `layer_compliances`, `minimize_lbfgs` (and its result `LBFGSResult`), `check_gradient` |
 | `src/Utilities.jl` | utilities for scripts (`extrapolate`, `print_params`, `coef_rows`, `field_synthesizer`) |
 | `src/Precompile.jl` | the workload run while the package is precompiled |
 | `Project.toml` | name, identifier (UUID) and dependencies of the package |
@@ -92,7 +92,7 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
 | `.github/workflows/` | `CI.yml`: the tests on Julia 1.10 and the current release, on Linux, macOS and Windows; `Examples.yml`: the examples |
 | `examples/*.jl` | `readme.jl`: the example of the README; `bilayer.jl`: a twisted bilayer at a few angles with a figure of the relaxed moiré (CairoMakie); `bilayer_sweep.jl`: the same swept from 2° to 0.01°, with the shells following the angle, and the Fourier components of the relaxation and the energies against the angle; `trilayer.jl`: an alternating-twist trilayer relaxed layer by layer; `custom_model.jl`: the same trilayer in two fields of one's own choice, with a check of the gradient and both solvers; `supercell.jl`: the stability of the relaxed moiré on a supercell of three moiré cells; `heterobilayer.jl`: graphene on hBN, with a lattice mismatch, from 2° down to no twist. `examples/Project.toml` is their environment, and they write their figures and data to `output/` |
 | `docs/reference.md` | this document |
-| `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
+| `test/runtests.jl` | the tests: the invariants of the method (gradients against finite differences, C3 against no symmetry, LBFGS against DIIS, a supercell against the moiré cell, the D3 potential against its Fourier series and analytic Hessian, `sincos2pi` against BigFloat, the chunked grid loops against a plain loop, the LBFGS of `minimize_lbfgs` against Optim's), the argument checks, reference energies, and the code-quality checks of Aqua.jl; run by `Pkg.test()` and, on GitHub, by the CI workflow on Linux, macOS and Windows |
 
 ## Conventions
 
@@ -155,7 +155,10 @@ $c_3 = \operatorname{Re} V_3$, $p_1 = \operatorname{Im} V_1$, $p_3 = \operatorna
 
 - `VdV_fast(ϕ, c1, c2, c3, p1, p3)`: $V$ and its gradient at $\phi$; pass the coefficients as a static vector `P`
   (`VdV_fast(ϕ, P...)`). It is `series(harmonics(ϕ), c...)`: `harmonics` gives the sines and cosines of the three
-  stars once, which several series at the same $\phi$ can share ([Building on MoireRelax](#building-on-moirerelax))
+  stars once, which several series at the same $\phi$ can share ([Building on MoireRelax](#building-on-moirerelax)). The two that are computed, $\sin$ and $\cos$ of
+  $b_i \cdot \phi = 2\pi s_i$ with $s$ the cell coordinates of $\phi$, come from `sincos2pi(s)`, which reduces $s$
+  exactly and has no branches (within 2 ulp of the exact values), so that a grid loop that calls `VdV_fast` is
+  vectorized; the other harmonics follow by the addition theorems
 - `StackingPotential(c1, c2, c3, p1, p3)` or `StackingPotential(Vg)`: the potential as a callable, `V(ϕ)` $\to$
   $(V, \nabla V)$, which holds its coefficients as a tuple, so that the call is type stable wherever it is made, also
   at the top level of a script; the functions below take it in place of `Vg`. `Interface(V)` is the stacking energy
@@ -269,7 +272,9 @@ $$f(\phi_0, u_1, \dots, u_{n_f}) \to \Big(V,\ \frac{\partial V}{\partial u_1},\ 
 
 with the rigid disregistry $\phi_0$, the fields $u_f$ and the forces $\partial V / \partial u_f$ as 2-vectors
 (`SVector{2}`). `stacking_energy!` does the rest: the FFTs (`to_grid!`, `from_grid!`), the threads (Polyester's
-`@batch`) and, with `WorkspaceC3`, the evaluation on one point per orbit, the rotated forces and the invariant points.
+`@batch`, over chunks of at most 512 points, at least one per thread while a chunk keeps 64 points, each chunk a
+`@simd ivdep` loop) and, with `WorkspaceC3`, the evaluation on one point per orbit, the rotated forces and the
+invariant points.
 So one `potential!` serves both workspaces. Two examples:
 
 ```julia
@@ -291,9 +296,11 @@ end
 ```
 
 A layer-by-layer loop over a variable number of fields takes them as `ϕ0, ul...`. The local
-energy is inlined into the grid loop, so it runs as fast as a hand-written loop. The parameters it captures are best
-static vectors, numbers or tuples (a tuple of the stacking vectors was up to 15% faster than a `Vector`). It must not
-write to shared state, since the grid points are shared out between the threads.
+energy is inlined into the grid loop, so it runs as fast as a hand-written loop, and when it has no branches (as
+`VdV_fast`) the compiler vectorizes the loop across points: the loop of a bilayer ran twice as fast as with Base's
+`sincos`. A branch (`if`, `? :`, a call that is not inlined) keeps the loop scalar, which is correct but slower. The
+parameters it captures are best static vectors, numbers or tuples (a tuple of the stacking vectors was up to 15% faster
+than a `Vector`). It must not write to shared state, since the grid points are shared out between the threads.
 
 ## Supercells
 
@@ -473,18 +480,29 @@ another order, e.g. another supercell, would give wrong energies). `potential!` 
 
 LBFGS in $u = S x$ (`precond`). Keywords: `rtol = 1e-6` (gradient tolerance, relative to the size of the solution),
 `max_iter = 300`, `m = 5` (history) and `atol = nothing` (absolute gradient tolerance in the variables $x$; if given,
-it replaces `rtol`). `converged` is the gradient criterion (`Optim.g_converged`): Optim also stops when the energy
-stops changing, which then counts as not converged and gives the warning. Further keywords go to `Optim.Options`
-(e.g. `show_trace = true` prints the iterations). On the tested relaxations (bilayers and trilayers, moiré cells and
+it replaces `rtol`). `converged` is the gradient criterion (`Optim.g_converged`): the solver also stops, as Optim's, when
+the energy stops changing, which then counts as not converged and gives the warning. Further keywords go to
+`Optim.Options` (e.g. `show_trace = true` prints the iterations), and Optim then runs the solver. On the tested relaxations (bilayers and trilayers, moiré cells and
 supercells, 20 to 400 shells), a history of 5 took the same number of iterations as 10 or 20, within one, at a lower
 cost per iteration; the energies agreed to $2 \times 10^{-10}$ meV/cell.
 
 `minimize_lbfgs(fg!, x0; rtol, atol, max_iter, m, kwargs...)` is LBFGS in variables $x$ scaled such that the Hessian
 is $\approx 1$. The gradient tolerance is relative to the size of the solution, estimated by
-$x_0 - \partial E / \partial x (x_0)$ (a Newton step for a unit Hessian); optimize reuses this first evaluation (its
-first call, at $x_0$, is answered from `F0`, `G0`: Optim 1.x evaluates the starting point again otherwise). With
-`atol`, the gradient tolerance is `atol` instead (absolute, in the variables $x$). Further keywords go to
-`Optim.Options` (e.g. `show_trace = true`).
+$x_0 - \partial E / \partial x (x_0)$ (a Newton step for a unit Hessian), whose evaluation the solver reuses. With
+`atol`, the gradient tolerance is `atol` instead (absolute, in the variables $x$).
+
+The iterations are those of Optim's `LBFGS(; m)` with its defaults, run by a loop of this package (`lbfgs_hz` in
+`src/Relax.jl`): the two-loop recursion with the scaled initial inverse Hessian (Nocedal & Wright, eq. 7.20), the line
+search of Hager and Zhang from the step 1 (LineSearches, as Optim), the restart along $-\nabla E$ when the direction
+is not a descent or the line search fails (once), the history dropped when $s^\mathsf{T} y = 0$, and Optim's stopping
+rules (the largest gradient component, no change of $x$, no change of $E$ in two steps). It gives the same iterates
+as Optim 2.3 (identical to the last bit in a comparison on 16 relaxations) at less cost per iteration, since Optim
+copies and compares the vectors several times per evaluation: those relaxations ran 7-23% faster. It returns an
+`LBFGSResult` with the fields `minimizer`, `minimum`, `iterations`, `f_calls` (the evaluation at $x_0$ included),
+`g_converged`, `x_converged`, `f_converged`, `g_residual` and `ls_success`, on which Optim's accessors work
+(`Optim.minimizer(res)`, `Optim.minimum(res)`, `Optim.iterations(res)`, `Optim.f_calls(res)`, `Optim.converged(res)`,
+`Optim.g_converged(res)`). With further keywords for `Optim.Options` (e.g. `show_trace = true`), Optim runs LBFGS and
+returns its own result.
 
 ### DIIS (solver = :diis)
 
@@ -544,8 +562,10 @@ supercells with more than one field.
 
 - The workload runs in PrecompileTools' `@compile_workload`: only while the package is precompiled (loading it without
   precompilation, e.g. `julia --compiled-modules=no`, does not run it), and it caches all the code compiled meanwhile,
-  also that of other packages reached by runtime dispatch (Optim's internals), which a plain call of the workload does
-  not cache. That takes the first call of the README example to about 0.1 s.
+  also that of other packages reached by runtime dispatch (LineSearches' line search, inside the solvers), which a
+  plain call of the workload does not cache. That takes the first call of the README example to about 0.1 s.
+  Optim's own LBFGS, which runs only with keywords for `Optim.Options` (e.g. `show_trace = true`), is compiled at its
+  first use.
 - `relax_moire` calls the solvers through `invokelatest`, a call that inference does not follow, so that only the
   solver in use is compiled.
 - The LBFGS objective `LBFGSObjective` holds the model's `potential!` as a field of type `Any`, so that the solver is
