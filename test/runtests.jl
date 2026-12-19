@@ -387,6 +387,9 @@ end
     @test_throws DimensionMismatch relax_moire(pot!, [1e-5 2e-5 3e-5], C, moire, ws; verbose = false)
     @test_throws DimensionMismatch relax_moire(pot!, K1, [1.0 0.0], moire, ws; verbose = false)
     @test_throws DimensionMismatch relax_moire(pot!, K1, C, moire, ws; u0 = zeros(ComplexF64, 3, 4), verbose = false)
+    # a geometry on as many modes in another order (the modes of another supercell would be)
+    @test_throws DimensionMismatch relax_moire(pot!, K1, C, MoireGeometry(moire_matrix(2.0), ws.bvecs[:, end:-1:1]), ws;
+                                               verbose = false)
     @test_throws ArgumentError relax_moire(pot!, K1, C, moire, ws; solver = :newton, verbose = false)
     @test_throws ArgumentError relax_moire((d, u) -> "oops", K1, C, moire, ws; verbose = false)
     @test_throws ArgumentError relax_moire((d, u) -> nothing, K1, C, moire, ws; solver = :diis, verbose = false)

@@ -453,10 +453,12 @@ $C$ is the Hessian of the harmonic interlayer energy with respect to the fields 
 displacement of a bilayer, `chain_laplacian(…)` for the layers of a stack), used to precondition both solvers. The
 starting point is `u0` (zero if empty; it may come from fewer shells, whose modes are the first rows; rows beyond the
 modes of the workspace are dropped). Its rows are taken by position, so a solution of a workspace of the other kind
-(with or without C3) or of another supercell goes through `transfer_modes` first. The result is a named tuple, so `res.u`, `res.iterations`, … as well as
-`u, E_el, E_V, converged = relax_moire(…)` work. With `verbose` (the default), each call prints one line with `label`,
-the solver, the number of iterations and the energies; it warns if the solver did not converge. The sizes of `K`, `C`
-and `u0` are checked (`DimensionMismatch`), and `potential!` must return the energy as a real number
+(with or without C3) or of another supercell goes through `transfer_modes` first. The result is a named tuple, so
+`res.u`, `res.iterations`, … as well as `u, E_el, E_V, converged = relax_moire(…)` work. With `verbose` (the default),
+each call prints one line with `label`, the solver, the number of iterations and the energies; it warns if the solver
+did not converge. The sizes of `K`, `C` and `u0` are checked (`DimensionMismatch`), and so is the geometry: it must be
+on the modes of `ws`, as `MoireGeometry(M, ws)` builds it (a geometry of another workspace with as many modes in
+another order, e.g. another supercell, would give wrong energies). `potential!` must return the energy as a real number
 (`ArgumentError` otherwise).
 
 ### LBFGS (solver = :lbfgs)
@@ -556,4 +558,6 @@ functions and these internals, which are declared `public` (Julia 1.11 and later
 `series_value` (the D3 series at a disregistry, [Geometry and stacking potential](#geometry-and-stacking-potential)),
 `shell`, `cell_modes`, `grid_index` and `cell_disregistry` (the modes, grid and rigid disregistry of a cell,
 [Supercells](#supercells)), and `supercell_matrix`. A new workspace type is a subtype of `AbstractWorkspace` and adds
-its methods to `to_grid!` and `supercell_matrix`. A change of any of these is a breaking change of the package.
+its methods to `to_grid!` and `supercell_matrix`; MoireRelax's `to_grid!`, `scalar_to_grid!`, `from_grid!` and
+`stacking_energy!` take its own workspaces only (they need their buffers and plans). A change of any of these is a
+breaking change of the package.

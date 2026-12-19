@@ -39,8 +39,9 @@ Minimizes E = E_el + E_V over the mode amplitudes `u` (n × 2nf, columns u_para,
 ∂⟨V⟩/∂(Im u) per mode unless dVdu === nothing. C is the Hessian of the harmonic interlayer energy with respect to the
 fields, used to precondition both solvers. The starting point is `u0` (zero if empty; it may come from fewer shells),
 taken row by row: a solution of a workspace of the other kind (with or without C3) or of another supercell goes through
-`transfer_modes` first. With `verbose`, each call prints one line with `label`, the solver, the iterations and the
-energies. The result is a named tuple: `u, E_el, E_V, converged = relax_moire(...)` also works.
+`transfer_modes` first. `moire` must be on the modes of `ws` (`MoireGeometry(M, ws)`). With `verbose`, each call prints
+one line with `label`, the solver, the iterations and the energies. The result is a named tuple:
+`u, E_el, E_V, converged = relax_moire(...)` also works.
 
   - solver = :lbfgs: rtol = 1e-6, atol = nothing, max_iter = 300, m = 5; further keywords go to `Optim.Options`
   - solver = :diis: rtol = 1e-6, atol = 1e-14, max_iter = 300, max_iter_relax = 10, rtol_relax = 1e-2,
@@ -56,6 +57,8 @@ Base.@nospecializeinfer function relax_moire(@nospecialize(potential!), K, C, mo
         throw(DimensionMismatch("K must be 1 × 2nf or n × 2nf = $((n, 2nf)), got $(size(K))"))
     isempty(u0) || size(u0, 2) == 2nf ||
         throw(DimensionMismatch("u0 must have 2nf = $(2nf) columns, got $(size(u0, 2))"))
+    on_modes(moire, ws) || throw(DimensionMismatch("moire is not on the modes of ws ($n modes, ws $(size(ws.bvecs, 2)), " *
+                                                   "or another order): build it with MoireGeometry(M, ws)"))
     solver in (:lbfgs, :diis) || throw(ArgumentError("unknown solver $solver: use :lbfgs or :diis"))
     u = zeros(ComplexF64, n, 2nf)
     n0 = min(n, size(u0, 1))

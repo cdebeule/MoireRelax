@@ -36,6 +36,18 @@ function MoireGeometry(M::AbstractMatrix, ws::AbstractWorkspace)
     return MoireGeometry(M, ws.bvecs; lattice = ws.lattice)
 end
 
+# whether moire is on the modes of ws: its wavevectors are g = G x for the reciprocal coordinates x of the modes of ws,
+# in their order (a geometry of another workspace with as many modes, e.g. another supercell, gives wrong energies)
+function on_modes(moire::MoireGeometry, ws)
+    (; g, G) = moire
+    length(g) == size(ws.bvecs, 2) || return false
+    return all(eachindex(g)) do m
+        x1, x2 = ws.bvecs[1, m], ws.bvecs[2, m]
+        gx = complex(G[1, 1] * x1 + G[1, 2] * x2, G[2, 1] * x1 + G[2, 2] * x2)
+        abs(g[m] - gx) <= 1e-9 * (1 + abs(gx))
+    end
+end
+
 # whether M = s R(φ): equal diagonal and opposite off-diagonal entries, to rounding relative to the size of M
 function is_scaled_rotation(M)
     tol = sqrt(eps(float(eltype(M)))) * norm(M)
