@@ -313,10 +313,13 @@ $\det S = m^2 + mk + k^2$), e.g. $\sqrt 3 \times \sqrt 3$ `[1 -1; 1 2]` (the K p
 $2 \times 2$ `[2 0; 0 2]` (the M points), $3 \times 3$ `[3 0; 0 3]`; and the rectangular $p \times q\sqrt 3$ for stripes
 along $L_1$ ($S = [p\ {-q};\ 0\ \ 2q]$, $\det S = 2pq$), e.g. $1 \times \sqrt 3$ `[1 -1; 0 2]` (one M point).
 
-- `transfer_modes(X, wsa, wsb)`: amplitudes (one row per mode, any columns) of the workspace `wsa` on the modes of
-  `wsb`, matched by their reciprocal coordinates (the amplitudes at $-g$ are the complex conjugates), zero on the modes
-  that `wsa` lacks; e.g. a moiré-cell solution as the start of a supercell run. `wsa` may be anything with the field
-  `bvecs`, e.g. `(; bvecs = params["bvecs"])` of a saved run.
+- `transfer_modes(X, wsa, wsb; c3 = wsa isa WorkspaceC3)`: amplitudes (one row per mode, any columns) of the workspace
+  `wsa` on the modes of `wsb`, matched by their reciprocal coordinates (the amplitudes at $-g$ are the complex
+  conjugates), zero on the modes that `wsa` lacks; e.g. a moiré-cell solution as the start of a supercell run. With
+  `c3`, each amplitude of `wsa` stands for the three modes of its star ($u_\parallel$, $u_\perp$ are scalar fields,
+  which C3 leaves unchanged), so a C3 solution transfers to a `Workspace` or a supercell; a `Workspace` solution
+  transfers to a `WorkspaceC3` by the first mode of each star. `wsa` may be anything with the field `bvecs`, e.g.
+  `(; bvecs = params["bvecs"])` of a saved run (pass `c3 = true` for a C3 run).
 - `moire_periodic(ws)`: which modes are moiré-periodic (integer $x$); `supercell_fraction(c, ws)`: the fraction of
   $\sum |c|^2$ in the other modes, i.e. how much a state breaks the moiré translations
 - `MoireGeometry(M, bvecs)`: the geometry of modes given by their reciprocal coordinates, e.g. those saved with a run
@@ -446,7 +449,8 @@ each field), with
 $C$ is the Hessian of the harmonic interlayer energy with respect to the fields (e.g. $(k)$ for the relative
 displacement of a bilayer, `chain_laplacian(…)` for the layers of a stack), used to precondition both solvers. The
 starting point is `u0` (zero if empty; it may come from fewer shells, whose modes are the first rows; rows beyond the
-modes of the workspace are dropped). The result is a named tuple, so `res.u`, `res.iterations`, … as well as
+modes of the workspace are dropped). Its rows are taken by position, so a solution of a workspace of the other kind
+(with or without C3) or of another supercell goes through `transfer_modes` first. The result is a named tuple, so `res.u`, `res.iterations`, … as well as
 `u, E_el, E_V, converged = relax_moire(…)` work. With `verbose` (the default), each call prints one line with `label`,
 the solver, the number of iterations and the energies; it warns if the solver did not converge. The sizes of `K`, `C`
 and `u0` are checked (`DimensionMismatch`), and `potential!` must return the energy as a real number
