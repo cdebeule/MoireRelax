@@ -1,85 +1,10 @@
-# MoireRelax
+# LAMMPS
 
-[![CI](https://github.com/cdebeule/MoireRelax/actions/workflows/CI.yml/badge.svg)](https://github.com/cdebeule/MoireRelax/actions/workflows/CI.yml)
+The LAMMPS input and potential files of the atomistic relaxations of arXiv:2503.19162 (C. De Beule et al., Phys. Rev.
+B 113, L241402 (2026)), kept on this branch since they are not part of the MoireRelax package:
 
-<div align="justify">
+- `LAMMPS/lammps.script`: the LAMMPS input script
+- `LAMMPS/C.drip`, `LAMMPS/CH.rebo`: the interlayer (DRIP) and intralayer (REBO) potential files
+- `LAMMPS/data/`: the folder for the structure data
 
-A Julia package for lattice relaxation in moiré materials with continuum elasticity theory.
-
-MoireRelax relaxes the in-plane displacements of the layers of a moiré of monolayers with hexagonal symmetry
-(graphene, hBN, transition-metal dichalcogenides, …): it minimizes the elastic energy of the layers plus the stacking
-energy of their interfaces, for any number of layers (twisted bilayers, trilayers, stacks), with or without C3
-symmetry. The relaxation is computed on one moiré cell with periodic boundary conditions, or on a supercell of several
-moiré cells for relaxations that break the moiré periodicity: the displacements are expanded in the reciprocal vectors
-of the cell, the stacking energy is evaluated on a real-space grid of the cell using the fast Fourier transform (FFT),
-and the energy is minimized by preconditioned LBFGS or DIIS. The method is described in Refs. [1] and [2].
-
-- [`docs/reference.md`](docs/reference.md) documents the conventions, the method and every function.
-- [`examples/`](examples) has a twisted bilayer swept over the angle and an alternating-twist trilayer.
-- [`LAMMPS/`](LAMMPS) holds the LAMMPS [3] input script and interatomic potentials used in Ref. [1].
-
-## Installation
-
-MoireRelax needs Julia 1.10 or later (tested on Julia 1.13 with Optim 2.3). In Julia:
-
-```julia
-using Pkg
-Pkg.add(url = "https://github.com/cdebeule/MoireRelax")
-```
-
-Or clone the repository and run the examples in the package's own environment:
-
-```sh
-git clone https://github.com/cdebeule/MoireRelax
-cd MoireRelax
-julia --project=. -e 'using Pkg; Pkg.instantiate()'
-julia -t auto --project=. examples/bilayer.jl
-```
-
-Start Julia with threads (`-t auto`): the grid points of the stacking energy are shared out between them.
-The tests run with `julia --project=. -e 'using Pkg; Pkg.test()'`.
-
-## Example
-
-Twisted bilayer graphene at 1°, relaxed with C3 symmetry on the moiré cell:
-
-```julia
-using MoireRelax, StaticArrays
-
-θ = 1.0                                             # twist angle (degrees)
-μ, λ = 47352.0, 69518.0 - 47352.0                   # Lamé constants of graphene (meV per cell)
-Vg = [4.064 / 2, -0.374 / 2, -0.095 / 2, 0, 0]      # stacking potential [c1, c2, c3, p1, p3] (meV per cell)
-
-ws = WorkspaceC3(30, 1)                             # 30 shells of moiré harmonics, one field u = u1 - u2
-moire = MoireGeometry(moire_matrix(θ), ws)
-K = [2 / (λ + 2μ)  2 / μ]                           # compliances of u (dilation, rotation)
-C = fill(stiffness(Vg, ws), 1, 1)                   # interface stiffness, to precondition the solver
-P = SVector{5}(Vg)
-potential!(dVdu, u) = stacking_energy!((ϕ0, w) -> VdV_fast(ϕ0 + w, P...), dVdu, u, moire, ws)
-
-u, E_el, E_V, converged = relax_moire(potential!, K, C, moire, ws)
-D = to_grid!(ws, u, moire)                          # u_x + i u_y on the grid of the moiré cell (units of a)
-```
-
-This prints the elastic and stacking energies per cell (`E_el = 1.219`, `E_V = -2.738` meV) and returns the mode
-amplitudes `u`; `examples/bilayer.jl` sweeps the angle and `examples/trilayer.jl` does the same for three layers.
-
-## References
-
-The continuum theory implemented here is developed in
-
-[1] C. De Beule, G. N. Pallewela, M. M. Al Ezzi, L. Peng, E. J. Mele, and S. Adam,
-*Theory for lattice relaxation in marginally twisted bilayers*, [arXiv:2503.19162](https://arxiv.org/abs/2503.19162) (2025).
-
-[2] C. De Beule, Y. Lai, L. Peng, D. Bennett, and S. Adam,
-*Lattice relaxation in moiré heterobilayers*, [arXiv:2605.17805](https://arxiv.org/abs/2605.17805) (2026).
-
-[3] [LAMMPS Molecular Dynamics Simulator](https://www.lammps.org), for the input files in `LAMMPS/`.
-
-A paper on the package itself is in preparation; how to cite it will be added here.
-
-## License
-
-MIT, see [LICENSE](LICENSE).
-
-</div>
+The commits before this one are the history of the repository up to the removal of the folder from the package.
