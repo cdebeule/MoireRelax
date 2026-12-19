@@ -175,8 +175,26 @@ following paper, also the source of the dipole of R-stacked MoS2 in `examples/tr
 *Theory of polar domains in moiré heterostructures*,
 [Phys. Rev. B **105**, 235445](https://doi.org/10.1103/PhysRevB.105.235445) (2022).
 
-A paper on the package itself is in preparation. Until then, `CITATION.cff` gives the paper to cite, Ref. [1]; GitHub
-shows it as BibTeX under "Cite this repository".
+## How to cite
+
+If you use MoireRelax in your work, please cite Ref. [1], the paper that develops the theory it implements:
+
+```bibtex
+@article{DeBeule2026,
+  author  = {De Beule, Christophe and Pallewela, Gayani N. and Al Ezzi, Mohammed M. and Peng, Liangtao and
+             Mele, E. J. and Adam, Shaffique},
+  title   = {Theory for lattice relaxation in marginally twisted bilayers},
+  journal = {Phys. Rev. B},
+  volume  = {113},
+  number  = {24},
+  pages   = {L241402},
+  year    = {2026},
+  doi     = {10.1103/vm93-prv6}
+}
+```
+
+GitHub gives the same reference, as BibTeX or APA, under "Cite this repository" on the repository's page (it reads
+it from `CITATION.cff`). A paper on the package itself is in preparation.
 
 ## License
 
