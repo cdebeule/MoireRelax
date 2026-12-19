@@ -4,12 +4,7 @@ Scripts that use MoireRelax on complete problems. `Project.toml` in this folder 
 `julia --project=examples -e 'using Pkg; Pkg.instantiate()'` once from the repository root, then a script, e.g.
 `julia -t auto --project=examples examples/bilayer.jl`. They write their figures and data to `output/`.
 
-| Script | Contents |
-|---|---|
-| `bilayer.jl` | a twisted bilayer at a few angles, with a figure of the relaxed moiré (CairoMakie) |
-| `bilayer_sweep.jl` | the same swept from 2° to 0.01°, with the shells following the angle: the Fourier components of the relaxation and the energies against the angle |
-| `trilayer.jl` | an alternating-twist trilayer, relaxed layer by layer |
-| `trilayer_field.jl` | a twisted homotrilayer with the twist angles θ and −nθ in a perpendicular electric field: angle and field sweeps, its polarization, and the sliding of the outer layers, with figures of the local energies and polarization, of the net polarization against the field and of the sliding ([below](#twisted-trilayers-in-a-field)) |
+The README lists them ([Examples](../README.md#examples)). This page describes the longest, `trilayer_field.jl`.
 
 ## Twisted trilayers in a field
 
@@ -72,7 +67,8 @@ longer changes in double precision, and `relax_moire` then reports that the rela
 ($\mu = G$, $\lambda = K - G$) and the stacking energy of 0° MoS2 in Table I of Carr et al.,
 [Phys. Rev. B **98**, 224102](https://doi.org/10.1103/PhysRevB.98.224102) (2018), and the dipole of Bennett
 (Polarization). The set of graphene of the other examples, without polarization, is there as comments.
-The runs take about 20 s with two threads.
+The runs take about 7 s with 8 threads on the test computer of `docs/reference.md` (an AMD Ryzen 9 9950X3D), and the
+whole script about 30 s, with loading CairoMakie and drawing the figures.
 
 **Figures.** After the runs, the script draws three figures from their files (CairoMakie), into the same folder:
 
