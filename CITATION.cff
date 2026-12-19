@@ -36,10 +36,17 @@ preferred-citation:
       given-names: E. J.
     - family-names: Adam
       given-names: Shaffique
-  journal: arXiv
-  year: 2025
-  doi: 10.48550/arXiv.2503.19162
-  url: "https://arxiv.org/abs/2503.19162"
+  journal: Physical Review B
+  volume: 113
+  issue: 24
+  start: L241402
+  year: 2026
+  doi: 10.1103/vm93-prv6
+  url: "https://doi.org/10.1103/vm93-prv6"
+  identifiers:
+    - type: doi
+      value: 10.48550/arXiv.2503.19162
+      description: The arXiv preprint, arXiv:2503.19162
 references:
   - type: article
     title: Lattice relaxation in moiré heterobilayers

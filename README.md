@@ -20,7 +20,7 @@ stackings.*
   cells for relaxations that break the moiré periodicity.
 - **Fast.** The displacements are Fourier series, the stacking energy is evaluated on a real-space grid with threaded
   FFTs in between, and preconditioned LBFGS or DIIS minimizes the energy. A 400-shell cell, for twist angles down to
-  0.01°, relaxes in about 0.1 s.
+  0.01°, relaxes in about 0.1 s with 8 threads of a 16-core desktop processor ([Example](#example)).
 - **Fields in real space.** Displacements, local twist and strain on the grid or at any points, ready to plot.
 
 The method is described in Refs. [1] and [2]. [`docs/reference.md`](docs/reference.md) documents the conventions, the
@@ -79,8 +79,9 @@ res, D = relax_twisted_bilayer(1.0, V, λ, μ)
 
 This prints the elastic and stacking energies (`E_el = 1.219` and `E_V = -2.738` meV per monolayer cell) and returns
 `res.u`, the Fourier amplitudes of the relative displacement of the layers, and `D`, the displacement on the grid. On a
-desktop computer, `using MoireRelax` takes 0.3 s, the first call 0.03 s and later ones about 1 ms, and a relaxation at
-400 shells (an 810 × 810 grid, for twist angles down to 0.01°) takes 0.1 s with 8 threads. `StackingPotential` stores
+desktop computer (an AMD Ryzen 9 9950X3D with 16 cores, Linux, Julia 1.13 with 8 threads), `using MoireRelax` takes
+0.3 s, the first call 0.1 s (nearly all of it compiling the script's own function) and later ones under 1 ms, and a
+relaxation at 400 shells (an 810 × 810 grid, for twist angles down to 0.01°) takes 0.1 s. `StackingPotential` stores
 its coefficients with a concrete type, so the stacking energy is evaluated as fast at the top level of a script as in a
 function, while a closure over a global vector of coefficients took 5.7 times as long.
 [`examples/readme.jl`](examples/readme.jl) is this example as a script.
@@ -105,17 +106,19 @@ The scripts in [`examples/`](examples) run from the repository root with
 | `trilayer.jl` | an alternating-twist trilayer, relaxed layer by layer, and a map of the three layers |
 | `custom_model.jl` | the same trilayer in two fields of your own choice, with a check of the gradient and both solvers |
 | `supercell.jl` | the stability of the relaxed moiré on a supercell of three moiré cells |
-| `heterobilayer.jl` | graphene on hBN, with a lattice mismatch, from 2° down to no twist |
+| `heterobilayer.jl` | graphene on hBN, with a lattice mismatch, from 2° down to no twist (Lamé constants and mismatch of Ref. [2], stacking potential of Ref. [8]) |
 
 ## References
 
 The continuum theory implemented here is developed in
 
 [1] C. De Beule, G. N. Pallewela, M. M. Al Ezzi, L. Peng, E. J. Mele, and S. Adam,
-*Theory for lattice relaxation in marginally twisted bilayers*, [arXiv:2503.19162](https://arxiv.org/abs/2503.19162) (2025).
+*Theory for lattice relaxation in marginally twisted bilayers*,
+[Phys. Rev. B **113**, L241402](https://doi.org/10.1103/vm93-prv6) (2026), [arXiv:2503.19162](https://arxiv.org/abs/2503.19162).
 
 [2] C. De Beule, Y. Lai, L. Peng, D. Bennett, and S. Adam,
-*Lattice relaxation in moiré heterobilayers*, [arXiv:2605.17805](https://arxiv.org/abs/2605.17805) (2026).
+*Lattice relaxation in moiré heterobilayers*, [arXiv:2605.17805](https://arxiv.org/abs/2605.17805) (2026),
+also the source of the Lamé constants of graphene and hBN (its Table II) in `examples/heterobilayer.jl`.
 
 It builds on earlier continuum theories of lattice relaxation in moiré materials, in particular
 
@@ -144,7 +147,9 @@ First-principles stacking energies of graphene, hBN and graphene/hBN bilayers ar
 
 [8] S. Zhou, J. Han, S. Dai, J. Sun, and D. J. Srolovitz,
 *van der Waals bilayer energetics: Generalized stacking-fault energy of graphene, boron nitride, and graphene/boron
-nitride bilayers*, [Phys. Rev. B **92**, 155438](https://doi.org/10.1103/PhysRevB.92.155438) (2015).
+nitride bilayers*, [Phys. Rev. B **92**, 155438](https://doi.org/10.1103/PhysRevB.92.155438) (2015),
+also the source of the stacking potential of graphene on hBN (the ACFDT-RPA fit of its Table III) in
+`examples/heterobilayer.jl`.
 
 The reconstruction these theories describe has been imaged, e.g., in
 

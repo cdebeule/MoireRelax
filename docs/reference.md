@@ -26,16 +26,20 @@ grids of at least 180 points per direction use up to 8 of them ([Workspaces](#wo
 sandbox that lets a process use fewer CPUs than the computer has, start Julia with that many threads: more threads than
 CPUs slow the evaluation down.
 
+The times in this document were measured on one desktop computer, the test computer: an AMD Ryzen 9 9950X3D (16 cores,
+32 hardware threads) under Linux, with Julia 1.13.4 and 8 threads unless stated otherwise.
+
 Put the work of a script in functions, as the examples do: Julia compiles a function for the types of its arguments,
 while code at the top level of a script works with global variables of unknown type. The stacking energy of the README
 example is evaluated as fast at the top level as in a function with `Interface(V)` of a `StackingPotential`, which
 stores its coefficients with a concrete type, but took 5.7 times as long (on one thread) with a closure over a global
 vector of coefficients, `(ϕ0, w) -> VdV_fast(ϕ0 + w, P...)`.
 
-At the first `using MoireRelax` (and again after a change of its files), Julia compiles the package, about 7 s on a
-desktop computer, with a workload that runs the solvers ([Precompilation](#precompilation)). Later runs load the
-compiled code: `using MoireRelax` takes about 0.3 s, and the first relaxation of the README example 0.03 s, since the
-workload has compiled the stacking energy of an `Interface`; a `potential!` of another form is compiled at its first
+At the first `using MoireRelax` (and again after a change of its files), Julia compiles the package, about 7 s on the
+test computer, with a workload that runs the solvers ([Precompilation](#precompilation)). Later runs load the
+compiled code: `using MoireRelax` takes about 0.3 s, and the first call of the README example about 0.1 s, nearly all
+of it compiling the script's own function, since the workload has compiled the solvers and the stacking energy of an
+`Interface`; a `potential!` of another form is compiled at its first
 call in each run, which takes a few tenths of a second. In an interactive session, `using Revise` before `using
 MoireRelax` applies changes of the files without restarting Julia.
 
@@ -184,8 +188,9 @@ results. `FFTW.MEASURE` lets FFTW choose its algorithm by timing: planning then 
 size (of 63 to 810 points), and the FFTs are 1.3 to 2 times faster, which pays for many relaxations on one grid,
 especially with few threads; two runs can then differ at the level of $10^{-16}$. `fft_threads` sets the threads of the
 two FFT plans: by default, Julia's threads up to 8 on grids of at least 180 points per direction, and one thread on
-smaller grids, where threaded FFTs were often slower than serial ones. On the test machine (16 cores, in a sandbox),
-FFTs with more than 8 threads were much slower than with 8. Polyester's worker tasks, which run the threaded loops, keep
+smaller grids, where threaded FFTs were often slower than serial ones. On the test computer, FFTs with 16 threads were
+much slower than with 8, also with 16 Julia threads: 9 times for FFTW alone on an 810² grid, and an evaluation 5 to 33
+times at 200 and 400 shells. Polyester's worker tasks, which run the threaded loops, keep
 spinning for a while after a loop and hold the threads that FFTW's tasks need, so the workspace puts them to sleep
 (`ThreadingUtilities.sleep_all_tasks()`) before each threaded FFT; without it, threaded FFTs gave no speedup. It does so
 only when it can first reserve all of these tasks, as a threaded loop reserves them: a task put to sleep while another

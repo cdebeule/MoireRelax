@@ -8,9 +8,15 @@
 
 using MoireRelax, StaticArrays, Printf, CairoMakie
 
-# hBN (layer 1) on graphene (layer 2), in meV per monolayer cell with lengths in a = 2.48 Å: the Lamé constants of each
-# layer, the stacking potential of the interface (the D3 form with the sine terms p1, p3 of a heterobilayer: the two
-# lowest stackings differ) and the lattice mismatch; the parameter set of MoireRelaxBuckling's README
+# hBN (layer 1) on graphene (layer 2), in meV per monolayer cell with lengths in a = 2.48 Å:
+# - the Lamé constants of each layer, from density-functional theory: Table II of Ref. [2] of the README
+#   (De Beule et al., arXiv:2605.17805), in meV per cell of each monolayer;
+# - the lattice mismatch ϵ0 = (2.513 - 2.466) / 2.513 of the lattice constants of hBN and graphene in the same table;
+# - the stacking potential: the ACFDT-RPA fit of Zhou et al., Phys. Rev. B 92, 155438 (2015), Table III (Ref. [8] of
+#   the README), in the D3 form: their coefficients (mJ/m²) times the cell area √3 a²/2 (1 mJ/m² = 0.332448 meV per
+#   cell) and halved, V1 = (c1 - i c4)/2, V2 = c2/2, V3 = (c3 - i c5)/2, with ϕ = 0 moved from their lowest stacking
+#   (AB) to AA, which multiplies V1 by exp(-2πi/3) and V3 by exp(2πi/3). The sine terms p1, p3 of a heterobilayer make
+#   the two Bernal-like stackings differ.
 const μ1, λ1 = 37791.3, 22620.5
 const μ2, λ2 = 44701.8, 26756.3
 const V = StackingPotential(0.757933, -0.124335, 0.059354, 1.857993, -0.035982)
