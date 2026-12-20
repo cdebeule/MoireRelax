@@ -1,7 +1,23 @@
 # Changes
 
-## Unreleased
+## 0.2.2
 
+Simpler code, with the same speed and the same results:
+
+- `sincos2pi` calls Base's own polynomial kernels of the sine and cosine (`Base.Math.sin_kernel`, `cos_kernel`)
+  instead of a copy of openlibm's kernels with their coefficients: seven lines, with the same accuracy (within 2 ulp)
+  and speed. It keeps the grid loops vectorized, which makes relaxations 13 to 23% faster on one thread and up to 16%
+  faster on 8 (measured again, on the test computer of the reference).
+- `minimize_lbfgs`: its LBFGS loop is restructured (the two-loop recursion over the stored pairs, the line search's
+  functions as local closures, the accepted step evaluated only when the line search did not just evaluate it) and
+  takes the same steps as before, to the last bit. With keywords for `Optim.Options`, Optim now runs directly on
+  `only_fg!(fg!)` (one more evaluation, at `x0`).
+- the kernels of the LBFGS objective index the solver's vector through its complex view, as `transform!` does, and
+  skip the bounds checks, which makes them 40% faster on one thread
+- the grid loops write the forces in the chunk loops themselves, and `Workspace` stores the FFT positions of its modes
+  as a 1 × n matrix, as `WorkspaceC3` stores its 3 × n, so that one indexing serves both
+- the comments in the code and the reference rewritten to be self-contained, with the speedup of each optimization
+  measured again
 - a new example, `examples/trilayer_field.jl` (pull request #14), described in `examples/README.md`: a twisted
   trilayer of R-stacked MoS2 in a perpendicular electric field, with its polarization, field sweeps and the sliding of
   the outer layers; the environment of the examples gains JLD2
