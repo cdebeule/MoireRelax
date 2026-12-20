@@ -30,10 +30,12 @@ function MoireGeometry(M::AbstractMatrix, bvecs::AbstractMatrix{<:Real}; lattice
     (a1, a2), (b1, b2) = lattice_vectors(lattice), reciprocal_vectors(lattice)
     L = (norm(M \ a1) + norm(M \ a2)) / 2
     G = L * SMatrix{2,2}(transpose(M)) * [b1 b2]
-    # g = x1 g1 + x2 g2 of the mode with the reciprocal coordinates x, as g_x + i g_y
-    g = [complex(G[1, 1] * x[1] + G[1, 2] * x[2], G[2, 1] * x[1] + G[2, 2] * x[2]) for x in eachcol(bvecs)]
+    g = [wavevector(G, x) for x in eachcol(bvecs)]
     return MoireGeometry(L, g, (@. 1 / abs2(g)), G, lattice)
 end
+
+# the wavevector g = x1 g1 + x2 g2 with the reciprocal coordinates x, as g_x + i g_y (g1, g2: the columns of G)
+wavevector(G, x) = complex(G[1, 1] * x[1] + G[1, 2] * x[2], G[2, 1] * x[1] + G[2, 2] * x[2])
 
 function MoireGeometry(M::AbstractMatrix, ws::AbstractWorkspace)
     ws isa WorkspaceC3 && !is_scaled_rotation(M) &&
@@ -41,17 +43,23 @@ function MoireGeometry(M::AbstractMatrix, ws::AbstractWorkspace)
     return MoireGeometry(M, ws.bvecs; lattice = ws.lattice)
 end
 
-# whether moire is on the modes of ws: its wavevectors are g = G x for the reciprocal coordinates x of the modes of ws,
-# in their order. A geometry built for another workspace with as many modes, e.g. another supercell, would give wrong
-# energies without an error
-function on_modes(moire::MoireGeometry, ws)
+"""
+    check_modes(moire, ws)
+
+Throws a `DimensionMismatch` unless `moire` is on the modes of the workspace `ws`: its wavevectors must be ``g = G x``
+for the reciprocal coordinates ``x`` of the modes of `ws` (`ws.bvecs`), in their order, as `MoireGeometry(M, ws)`
+builds them. A geometry built for another workspace with as many modes, e.g. another supercell, would otherwise give
+wrong energies without an error.
+"""
+function check_modes(moire::MoireGeometry, ws)
     (; g, G) = moire
-    length(g) == size(ws.bvecs, 2) || return false
-    return all(eachindex(g)) do m
-        x1, x2 = ws.bvecs[1, m], ws.bvecs[2, m]
-        gx = complex(G[1, 1] * x1 + G[1, 2] * x2, G[2, 1] * x1 + G[2, 2] * x2)
-        abs(g[m] - gx) <= 1e-9 * (1 + abs(gx))
-    end
+    on_modes = length(g) == size(ws.bvecs, 2) &&
+               all(abs(g[m] - wavevector(G, x)) <= 1e-9 * (1 + abs(wavevector(G, x)))
+                   for (m, x) in enumerate(eachcol(ws.bvecs)))
+    on_modes || throw(DimensionMismatch("the geometry ($(length(g)) modes) is not on the modes of the workspace " *
+                                        "($(size(ws.bvecs, 2)), in their order): build it from the workspace, e.g. " *
+                                        "with MoireGeometry(M, ws)"))
+    return nothing
 end
 
 # whether M = s R(φ): equal diagonal and opposite off-diagonal entries, to rounding relative to the size of M

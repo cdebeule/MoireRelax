@@ -514,9 +514,10 @@ other kind (with or without C3) or of another supercell goes through `transfer_m
 The result is a named tuple, so `res.u`, `res.iterations`, … work, and so does `u, E_el, E_V, converged =
 relax_moire(…)`. With `verbose` (the default), each call prints one line with `label`, the solver, the number of
 iterations and the energies, and it warns if the solver did not converge. The sizes of `K`, `C` and `u0` are checked
-(`DimensionMismatch`), and so is the geometry: it must be on the modes of `ws`, as `MoireGeometry(M, ws)` builds it,
-since a geometry of another workspace with as many modes in another order (e.g. another supercell) would give wrong
-energies. `potential!` must return the energy as a real number (`ArgumentError` otherwise).
+(`DimensionMismatch`), and so is the geometry (`check_modes`): it must be on the modes of `ws`, as
+`MoireGeometry(M, ws)` builds it, since a geometry of another workspace with as many modes in another order (e.g.
+another supercell) would give wrong energies. `potential!` must return the energy as a real number (`ArgumentError`
+otherwise).
 
 ### LBFGS (solver = :lbfgs)
 
@@ -643,9 +644,13 @@ functions and these internals, which are declared `public` (Julia 1.11 and later
 - `shell`, `cell_modes`, `grid_index` and `cell_disregistry`: the modes, grid and rigid disregistry of a cell
   ([Supercells](#supercells));
 - `supercell_matrix`: the supercell of a workspace;
+- `check_modes(moire, ws)`: throws a `DimensionMismatch` unless the geometry is on the modes of the workspace, in their
+  order, as `relax_moire` requires ([Solvers](#solvers));
 - `sincos2pi`, `CHUNK`, `nchunks` and `chunk`: the branch-free sine and cosine, and the chunks of consecutive grid
   points that the grid loops share out between the threads, so that another package's grid loops vectorize as
-  MoireRelax's do ([Stacking energy on the grid](#stacking-energy-on-the-grid)).
+  MoireRelax's do ([Stacking energy on the grid](#stacking-energy-on-the-grid));
+- `default_fft_threads(Ns)` and `before_fft(fft_threads)`: the default threads of the FFTs on a grid, and the call that
+  puts Polyester's workers to sleep before a threaded FFT, when that is safe ([Workspaces](#workspaces)).
 
 A new workspace type is a subtype of `AbstractWorkspace` and adds its methods to `to_grid!` and `supercell_matrix`.
 MoireRelax's own `to_grid!`, `scalar_to_grid!`, `from_grid!` and `stacking_energy!` take its own workspaces only,

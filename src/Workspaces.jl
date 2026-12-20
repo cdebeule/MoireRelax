@@ -131,9 +131,13 @@ function distinct_positions(Ns, kp, km)
     return true
 end
 
-# The default threads of the FFTs: Julia's threads, up to 8, on grids of at least 180 points per direction, and one
-# thread on smaller grids, where threaded FFTs were often slower than serial ones; more than 8 threads also made the
-# FFTs slower (reference, Workspaces)
+"""
+    default_fft_threads(Ns)
+
+The default threads of the FFTs on a grid of `Ns = (N1, N2)` points: Julia's threads, up to 8, on grids of at least 180
+points per direction, and one thread on smaller grids, where threaded FFTs were often slower than serial ones; more
+than 8 threads also made the FFTs slower (reference, Workspaces).
+"""
 default_fft_threads(Ns) = minimum(Ns) >= 180 ? min(Threads.nthreads(), 8) : 1
 
 function Base.show(io::IO, ws::Workspace)
@@ -172,14 +176,19 @@ The number of modes that share each stored amplitude: 1 for `Workspace`, 3 for `
 multiplicity(::Workspace) = 1
 multiplicity(::WorkspaceC3) = 3
 
-# Before an FFT on several threads. Polyester's worker tasks, which run the threaded loops (@batch), keep spinning on
-# their threads for a while after a loop, and FFTW's threads cannot start until they stop: without this, threaded FFTs
-# were no faster than serial ones. sleep_all_tasks puts the workers to sleep at once. It must not do so while another
-# loop (of a relaxation running at the same time, or a threaded loop around this one) is handing a worker its part,
-# which that worker would then skip. So the workers are first reserved, as @batch reserves them, and put to sleep only
-# if all of them could be reserved; otherwise the FFT runs without that, correctly but more slowly.
-function before_fft(ws::Union{Workspace,WorkspaceC3})
-    ws.fft_threads > 1 || return nothing
+"""
+    before_fft(fft_threads)
+
+Call before an FFT whose plan runs on `fft_threads` threads (does nothing for one thread). Polyester's worker tasks,
+which run the threaded loops (`@batch`), keep spinning on their threads for a while after a loop, and FFTW's threads
+cannot start until they stop: without this, threaded FFTs were no faster than serial ones. `before_fft` puts the
+workers to sleep at once (`ThreadingUtilities.sleep_all_tasks`). It must not do so while another loop (of a relaxation
+running at the same time, or a threaded loop around this one) is handing a worker its part, which that worker would
+then skip. So the workers are first reserved, as `@batch` reserves them, and put to sleep only if all of them could be
+reserved; otherwise the FFT runs without that, correctly but more slowly.
+"""
+function before_fft(fft_threads::Integer)
+    fft_threads > 1 || return nothing
     threads, torelease = request_threads(Threads.nthreads() - 1)
     sum(length, threads; init = 0) == Threads.nthreads() - 1 && sleep_all_tasks()
     free_threads!(torelease)
@@ -230,7 +239,7 @@ function to_grid!(ws::Union{Workspace,WorkspaceC3}, u::AbstractMatrix, moire::Mo
             end
         end
     end
-    before_fft(ws)
+    before_fft(ws.fft_threads)
     return mul!(D, pB, W)
 end
 
@@ -250,7 +259,7 @@ function scalar_to_grid!(ws::Union{Workspace,WorkspaceC3}, c::AbstractVector, mo
         p, q = kp[r, m], km[r, m]
         W[p, 1], W[q, 1] = c[m], conj(c[m])
     end
-    before_fft(ws)
+    before_fft(ws.fft_threads)
     mul!(D, pB, W)
     return real.(view(D, :, :, 1))
 end
@@ -298,7 +307,7 @@ function from_grid!(dVdu::AbstractMatrix, ws::Union{Workspace,WorkspaceC3}, moir
     (; D, pF, nf, kp, km) = ws
     (; g, invdotgg) = moire
     N2 = length(ws.ϕ0) # the number of grid points
-    before_fft(ws)
+    before_fft(ws.fft_threads)
     pF * D
     @batch for m in eachindex(g)
         p, q = kp[1, m], km[1, m]

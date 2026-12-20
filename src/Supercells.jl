@@ -28,8 +28,12 @@ end
 # are 2, 3, 5 and 7, which FFTW handles fast
 function cell_modes(lat::Lattice, N_shell, S, N, pad)
     fftsize(n) = N > 0 ? N : nextprod((2, 3, 5, 7), ceil(Int, pad * (2n + 1)))
-    m, x = S === nothing ? (cell_wavevectors(lat, N_shell), cell_wavevectors(lat, N_shell)) :
-           supercell_wavevectors(lat, S, N_shell)
+    if S === nothing
+        m = cell_wavevectors(lat, N_shell)
+        x = m           # in the moiré cell, the reciprocal coordinates are the grid indices
+    else
+        m, x = supercell_wavevectors(lat, S, N_shell)
+    end
     return m, x, (fftsize(maximum(abs, m[1, :])), fftsize(maximum(abs, m[2, :])))
 end
 

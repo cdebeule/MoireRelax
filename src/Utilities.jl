@@ -6,8 +6,12 @@
 The Lagrange extrapolation to `x` of the solutions `un` at the points `xn` (e.g. the last solutions of a sweep over the
 angle, as the start of the next); `ComplexF64[]` (start from zero) without points.
 """
-extrapolate(x, xn, un) = isempty(un) ? ComplexF64[] :
-    sum(prod((x - xn[j]) / (xn[i] - xn[j]) for j in eachindex(xn) if j != i; init = 1.0) * un[i] for i in eachindex(xn))
+function extrapolate(x, xn, un)
+    isempty(un) && return ComplexF64[]
+    # the Lagrange basis polynomial of the point i at x: 1 at xn[i], 0 at the other points
+    weight(i) = prod((x - xn[j]) / (xn[i] - xn[j]) for j in eachindex(xn) if j != i; init = 1.0)
+    return sum(weight(i) * un[i] for i in eachindex(xn))
+end
 
 """
     print_params(title, rows)

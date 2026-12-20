@@ -64,9 +64,7 @@ Base.@nospecializeinfer function relax_moire(@nospecialize(potential!), K, C, mo
         throw(DimensionMismatch("K must be 1 × 2nf or n × 2nf = $((n, 2nf)), got $(size(K))"))
     isempty(u0) || size(u0, 2) == 2nf ||
         throw(DimensionMismatch("u0 must have 2nf = $(2nf) columns, got $(size(u0, 2))"))
-    on_modes(moire, ws) ||
-        throw(DimensionMismatch("moire is not on the modes of ws ($n modes, ws $(size(ws.bvecs, 2)), or another " *
-                                "order): build it with MoireGeometry(M, ws)"))
+    check_modes(moire, ws)
     solver in (:lbfgs, :diis) || throw(ArgumentError("unknown solver $solver: use :lbfgs or :diis"))
     u = zeros(ComplexF64, n, 2nf)
     n0 = min(n, size(u0, 1))
@@ -152,8 +150,9 @@ function minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m 
     G0 = similar(x0)
     F0 = fg!(0.0, G0, x0)
     g_tol = something(atol, rtol * max(maximum(abs, x0 .- G0), eps()))
-    isempty(kwargs) || return optimize(only_fg!(fg!), x0, LBFGS(; m), Optim.Options(; g_tol, iterations = max_iter,
-                                                                                   kwargs...))
+    if !isempty(kwargs)     # options for Optim: Optim runs the iterations
+        return optimize(only_fg!(fg!), x0, LBFGS(; m), Optim.Options(; g_tol, iterations = max_iter, kwargs...))
+    end
     return lbfgs(fg!, x0, F0, G0; g_tol, m, max_iter)
 end
 

@@ -16,6 +16,11 @@ Simpler code, with the same speed and the same results:
   skip the bounds checks, which makes them 40% faster on one thread
 - the grid loops write the forces in the chunk loops themselves, and `Workspace` stores the FFT positions of its modes
   as a 1 × n matrix, as `WorkspaceC3` stores its 3 × n, so that one indexing serves both
+- smaller simplifications: `transform!` is one plain loop, `extrapolate` names the Lagrange weight of each point, the
+  wavevector of reciprocal coordinates is computed by one function (`MoireGeometry` and the check of the modes)
+- `check_modes(moire, ws)`, `before_fft(fft_threads)` and `default_fft_threads(Ns)` are declared public, so that
+  packages building on MoireRelax use them instead of copies (reference, Building on MoireRelax); `relax_moire`'s
+  check of the geometry is `check_modes`, with the same `DimensionMismatch`
 - the comments in the code and the reference rewritten to be self-contained, with the speedup of each optimization
   measured again
 - a new example, `examples/trilayer_field.jl` (pull request #14), described in `examples/README.md`: a twisted

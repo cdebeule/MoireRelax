@@ -134,14 +134,12 @@ end
 `out[m, 2f - 2 + t]` = Σ_i `S[f, i, m, t] x[m, 2i - 2 + t]` for the matrices `S` of `precond`, or with Sᵀ for
 `transpose = true` (gradients: ∂E/∂x = Sᵀ ∂E/∂u); `out` must not alias `x`.
 """
-transform!(out, S, x; transpose::Bool = false) = _transform!(out, S, x, Val(transpose))
-
-function _transform!(out, S, x, ::Val{tr}) where {tr} # Val(transpose) makes the choice at compile time
+function transform!(out, S, x; transpose::Bool = false)
     nf = size(S, 1)
-    @inbounds for t in 1:2, m in axes(x, 1), f in 1:nf
+    for t in 1:2, m in axes(x, 1), f in 1:nf
         acc = zero(eltype(out))
         for i in 1:nf
-            acc += (tr ? S[i, f, m, t] : S[f, i, m, t]) * x[m, 2i - 2 + t]
+            acc += (transpose ? S[i, f, m, t] : S[f, i, m, t]) * x[m, 2i - 2 + t]
         end
         out[m, 2f - 2 + t] = acc
     end
