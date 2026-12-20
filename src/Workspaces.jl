@@ -1,42 +1,45 @@
-# Workspaces without symmetry (Workspace, also for supercells) and with C3 symmetry (WorkspaceC3): the modes, the
-# real-space grid of the cell, the FFTs between them and the stacking energy on the grid (C3, supercells: reference)
+# The workspaces: Workspace (no symmetry, also for supercells of the moiré cell) and WorkspaceC3 (C3 symmetry). A
+# workspace holds the modes of the displacement fields (their Fourier components, one per pair ±g of reciprocal vectors
+# of the cell), a real-space grid of the cell, and the buffers and plans of the FFTs between the two. On the grid,
+# stacking_energy! evaluates the stacking energy and the forces, which from_grid! turns into the gradient per mode.
 
 struct Workspace{LAT<:Lattice,T,B,PB,PF} <: AbstractWorkspace
     lattice::LAT                    # the monolayer lattice
-    nf::Int                         # number of displacement fields on the grid
-    S::Matrix{Int}                  # supercell vectors (columns) in units of the moiré lattice vectors; I: moiré cell
-    bvecs::Matrix{B}                # moiré reciprocal coordinates (n1, n2) of the representative wavevectors
-    N::NTuple{2,Int}                # grid points per direction, (N1, N2)
-    kp::Vector{CartesianIndex{2}}   # array position of +g_m
-    km::Vector{CartesianIndex{2}}   # array position of -g_m
-    ϕ0::Matrix{SVector{2,T}}        # rigid disregistry s1 a1 + s2 a2 on the grid
-    W::Array{Complex{T},3}          # u_x + i u_y of each field at ±g; zero elsewhere
+    nf::Int                         # the number of displacement fields
+    S::Matrix{Int}                  # the supercell vectors (columns) in units of the moiré lattice vectors; I: the cell
+    bvecs::Matrix{B}                # the reciprocal coordinates (n1, n2) of the modes, one column per pair ±g
+    N::NTuple{2,Int}                # the grid points per direction, (N1, N2)
+    kp::Matrix{CartesianIndex{2}}   # the position of +g_m in the FFT arrays: kp[1, m]
+    km::Matrix{CartesianIndex{2}}   # the position of -g_m: km[1, m]
+    ϕ0::Matrix{SVector{2,T}}        # the rigid disregistry s1 a1 + s2 a2 at each grid point
+    W::Array{Complex{T},3}          # the FFT input: u_x + i u_y of each field at ±g_m, zero elsewhere
     D::Array{Complex{T},3}          # u_x + i u_y of each field on the grid, then the forces, then their FFT
-    pB::PB                          # out-of-place backward FFT: W → D
-    pF::PF                          # in-place forward FFT of D
-    fft_threads::Int                # threads of the two FFT plans
+    pB::PB                          # the backward FFT W → D (out of place)
+    pF::PF                          # the forward FFT of D (in place)
+    fft_threads::Int                # the threads of the two FFTs
 end
 
-# with C3 symmetry: one mode per star {g, Rg, R²g} and one grid point per C3 orbit (reference)
+# With C3 symmetry, u(Rr) = R u(r) for the rotation R by 2π/3: the three modes g, Rg, R²g of a star share one
+# amplitude, and the grid points come in C3 orbits {p, Rp, R²p}, of which only the first is evaluated
 struct WorkspaceC3{LAT<:Lattice,T,PB,PF} <: AbstractWorkspace
     lattice::LAT                    # the monolayer lattice
-    nf::Int                         # number of displacement fields on the grid
-    bvecs::Matrix{Int}              # one representative (n1, n2) per star {g, Rg, R²g}
-    N::NTuple{2,Int}                # grid points per direction, (N, N)
-    kp::Matrix{CartesianIndex{2}}   # array position of +R^(r-1) g_m: kp[r, m]
-    km::Matrix{CartesianIndex{2}}   # array position of -R^(r-1) g_m: km[r, m]
-    ϕ0::Matrix{SVector{2,T}}        # rigid disregistry s1 a1 + s2 a2 on the grid
-    W::Array{Complex{T},3}          # u_x + i u_y of each field at ±R^(r-1) g; zero elsewhere
+    nf::Int                         # the number of displacement fields
+    bvecs::Matrix{Int}              # the reciprocal coordinates (n1, n2) of the first mode g of each star {g, Rg, R²g}
+    N::NTuple{2,Int}                # the grid points per direction, (N, N)
+    kp::Matrix{CartesianIndex{2}}   # the position of +R^(r-1) g_m in the FFT arrays: kp[r, m], r = 1, 2, 3
+    km::Matrix{CartesianIndex{2}}   # the position of -R^(r-1) g_m: km[r, m]
+    ϕ0::Matrix{SVector{2,T}}        # the rigid disregistry s1 a1 + s2 a2 at each grid point
+    W::Array{Complex{T},3}          # the FFT input: u_x + i u_y of each field at ±R^(r-1) g_m, zero elsewhere
     D::Array{Complex{T},3}          # u_x + i u_y of each field on the grid, then the forces, then their FFT
-    pB::PB                          # out-of-place backward FFT: W → D
-    pF::PF                          # in-place forward FFT of D
-    orb::Matrix{Int}                # C3 orbits of the grid (grid_orbits)
-    fft_threads::Int                # threads of the two FFT plans
+    pB::PB                          # the backward FFT W → D (out of place)
+    pF::PF                          # the forward FFT of D (in place)
+    orb::Matrix{Int}                # the C3 orbits of the grid (grid_orbits)
+    fft_threads::Int                # the threads of the two FFTs
 end
 
 """
-The phases ``(1, \\omega, \\omega^2)``, ``\\omega = e^{2\\pi i/3}``, of ``u_x + i u_y`` at ``R^{r-1} g``, r = 1, 2, 3,
-of a C3-symmetric field.
+The phases ``(1, \\omega, \\omega^2)``, ``\\omega = e^{2\\pi i/3}``, that ``u_x + i u_y`` of a C3-symmetric field picks
+up at the modes ``g``, ``R g`` and ``R^2 g`` of a star, R being the rotation by 2π/3.
 """
 const ω3 = (complex(1.0), cis(2π / 3), cis(4π / 3))
 
@@ -44,39 +47,48 @@ const ω3 = (complex(1.0), cis(2π / 3), cis(4π / 3))
     Workspace(N_shell, nf, N = 0; lattice = Hexagonal(), S = nothing, pad = 1, flags = FFTW.ESTIMATE,
               fft_threads = nothing)
 
-The modes of `N_shell` shells of the lattice, one of each pair ±g, and an N × N real-space grid of the moiré cell for
-`nf` displacement fields, with the FFT plans between them (`to_grid!`, `from_grid!`); no symmetry is assumed. Without
-`N`, the grid is the smallest FFT-friendly size ≥ pad (2N_shell + 1); pad = 1.5 to 2 reduces aliasing at small angles.
-With a supercell `S` (columns: the supercell vectors in units of the moiré lattice vectors), the modes within `N_shell`
-shells of the moiré reciprocal lattice, by shell, and an N1 × N2 grid of the supercell (reference, Supercells).
-`flags` goes to the FFT plans (`FFTW.MEASURE`: faster FFTs, but planning takes a while for each new grid size).
-`fft_threads` sets the threads of the FFTs; by default, Julia's threads up to 8 on grids of at least 180 points per
-direction and one thread on smaller grids, where threads made the FFTs slower. The fields `lattice`, `nf`, `S`, `bvecs`
-(the reciprocal coordinates of the modes, one per column), `N` (the grid points per direction, `(N1, N2)`), `ϕ0` (the
-rigid disregistry on the grid) and `fft_threads` are part of the interface; the FFT buffers `W` and `D` are owned by the
-workspace, so use one workspace per concurrent relaxation.
+A workspace for `nf` displacement fields without symmetry: the modes of `N_shell` shells of the reciprocal lattice of
+the moiré cell, one of each pair ±g, and an N × N real-space grid of the cell, with the FFTs between them
+(`to_grid!`, `from_grid!`).
+
+- `N`: the grid size; by default the smallest size ≥ pad (2 N_shell + 1) that FFTW handles fast. A larger `pad`
+  (1.5 to 2) reduces aliasing when the shells do not resolve the domain walls.
+- `S`: a supercell of the moiré cell, the integer matrix whose columns are the supercell vectors in units of the moiré
+  lattice vectors. The modes are then the reciprocal vectors of the supercell within `N_shell` shells of the moiré
+  reciprocal lattice, ordered by shell, on an N1 × N2 grid of the supercell (reference, Supercells).
+- `flags`: the planning flags of FFTW. `FFTW.MEASURE` gives faster FFTs, but its planning takes a while for each new
+  grid size.
+- `fft_threads`: the threads of the FFTs. By default, Julia's threads up to 8 on grids of at least 180 points per
+  direction, and one thread on smaller grids, where threaded FFTs were slower.
+
+Scripts may use the fields `lattice`, `nf`, `S`, `bvecs` (the reciprocal coordinates of the modes, one per column), `N`
+(the grid points per direction, `(N1, N2)`), `ϕ0` (the rigid disregistry at each grid point) and `fft_threads`. The
+workspace owns the FFT buffers `W` and `D`, which every evaluation overwrites: use one workspace per relaxation that
+runs at the same time as others.
 """
 function Workspace(N_shell::Integer, nf::Integer, N::Integer = 0; lattice::Lattice = Hexagonal(), S = nothing, kw...)
     w = workspace_fields(1, lattice, N_shell, nf, N, S; kw...)
-    return Workspace(lattice, nf, w.S, w.bvecs, w.Ns, vec(w.kp), vec(w.km), w.ϕ0, w.W, w.D, w.pB, w.pF, w.fft_threads)
+    return Workspace(lattice, nf, w.S, w.bvecs, w.Ns, w.kp, w.km, w.ϕ0, w.W, w.D, w.pB, w.pF, w.fft_threads)
 end
 
 """
     WorkspaceC3(N_shell, nf, N = 0; lattice = Hexagonal(), pad = 1, flags = FFTW.ESTIMATE, fft_threads = nothing)
 
-As `Workspace`, for fields with C3 symmetry, u(Rr) = R u(r): one mode per star {g, Rg, R²g} (the first of each star of
-`Workspace`, `bvecs[:, 1:3:end]`), and the stacking energy evaluated on one point of each C3 orbit of the grid (`orb`,
-from `grid_orbits`). About three times fewer modes and grid points; for the moiré cell only (reference, C3 symmetry).
+As `Workspace`, for fields with C3 symmetry, u(Rr) = R u(r), on the moiré cell: one mode per star {g, Rg, R²g} (the
+first of the three, `bvecs[:, 1:3:end]` of `Workspace`), and the stacking energy evaluated on one point of each C3
+orbit of the grid (the field `orb`, from `grid_orbits`). This takes about three times fewer modes and grid points
+(reference, C3 symmetry).
 """
 function WorkspaceC3(N_shell::Integer, nf::Integer, N::Integer = 0; lattice::Lattice = Hexagonal(), S = nothing, kw...)
-    # S only to say clearly that a supercell needs Workspace (workspace_fields throws for it)
+    # S is accepted only to say that a supercell needs a Workspace (workspace_fields throws)
     w = workspace_fields(3, lattice, N_shell, nf, N, S; kw...)
     return WorkspaceC3(lattice, nf, w.bvecs, w.Ns, w.kp, w.km, w.ϕ0, w.W, w.D, w.pB, w.pF,
                        grid_orbits(lattice, w.Ns[1]), w.fft_threads)
 end
 
-# fields of both workspaces: the modes and grid of the cell (Supercells.jl), one mode in nrot (1 or 3) of
-# cell_wavevectors, with the array positions kp[r, m], km[r, m] of ±R^(r-1) g_m for r = 1, …, nrot
+# The fields of both workspaces. nrot = 1 keeps every mode of the cell (Workspace); nrot = 3 keeps the first mode g of
+# each star and records the positions of all three, g, Rg and R²g (WorkspaceC3): kp[r, m] and km[r, m] are the
+# positions of +R^(r-1) g_m and -R^(r-1) g_m in the FFT arrays
 function workspace_fields(nrot, lat, N_shell, nf, N, S; pad::Real = 1, flags = FFTW.ESTIMATE,
                           fft_threads::Union{Integer,Nothing} = nothing)
     N_shell >= 1 || throw(ArgumentError("N_shell must be at least 1, got $N_shell"))
@@ -88,7 +100,7 @@ function workspace_fields(nrot, lat, N_shell, nf, N, S; pad::Real = 1, flags = F
     Smat = S === nothing ? [1 0; 0 1] : Matrix{Int}(S)
     m, bvecs, Ns = cell_modes(lat, N_shell, S, N, pad)
     m, bvecs = m[:, 1:nrot:end], bvecs[:, 1:nrot:end]
-    R = reciprocal_rotation(lat)    # the rotation by 2π/3 of the wavevectors (n1, n2)
+    R = reciprocal_rotation(lat)    # the rotation by 2π/3 of the reciprocal coordinates (n1, n2)
     kp = Matrix{CartesianIndex{2}}(undef, nrot, size(m, 2))
     km = similar(kp)
     for k in axes(m, 2)
@@ -109,7 +121,7 @@ function workspace_fields(nrot, lat, N_shell, nf, N, S; pad::Real = 1, flags = F
     return (; S = Smat, bvecs, Ns, kp, km, ϕ0 = cell_disregistry(lat, Smat, Ns), W, D, pB, pF, fft_threads = nt)
 end
 
-# whether the array positions of ±g are distinct for all modes (the grid is large enough for the modes)
+# whether the FFT positions of all the modes ±g are distinct, i.e. whether the grid is large enough for the modes
 function distinct_positions(Ns, kp, km)
     taken = falses(Ns...)
     for p in Iterators.flatten((kp, km))
@@ -119,9 +131,9 @@ function distinct_positions(Ns, kp, km)
     return true
 end
 
-# the threads of the FFT plans: Julia's threads up to 8 on grids of at least 180 points per direction, else 1. On
-# smaller grids, threaded FFTs were often slower than serial ones, and more than 8 FFT threads were much slower on the
-# test machine (reference, Workspaces); pass fft_threads to choose
+# The default threads of the FFTs: Julia's threads, up to 8, on grids of at least 180 points per direction, and one
+# thread on smaller grids, where threaded FFTs were often slower than serial ones; more than 8 threads also made the
+# FFTs slower (reference, Workspaces)
 default_fft_threads(Ns) = minimum(Ns) >= 180 ? min(Threads.nthreads(), 8) : 1
 
 function Base.show(io::IO, ws::Workspace)
@@ -139,9 +151,10 @@ end
 """
     make_bvecs(N_shell)
 
-The representative reciprocal vectors (n1, n2) of `N_shell` hexagonal shells, one of each pair ±g, as the columns of a
-2 × 3Σs matrix: for each (n1, n2) with 0 ≤ n2 < n1 ≤ N_shell, its rotations by 0, 2π/3 and 4π/3 in turn, so that the
-shells (max(|n1|, |n2|, |n1 - n2|) = s) come in increasing order and every third column starts a star.
+The representative reciprocal vectors (n1, n2) of `N_shell` shells of the hexagonal lattice, one of each pair ±g, as
+the columns of a 2 × 3Σs matrix. For each (n1, n2) with 0 ≤ n2 < n1 ≤ N_shell, they hold the vector and its rotations
+by 2π/3 and 4π/3, in turn: every third column starts a star, and the shells (max(|n1|, |n2|, |n1 - n2|) = s) come in
+increasing order, so that the modes of fewer shells are the first columns.
 """
 function make_bvecs(N_shell::Integer)
     bvecs = Int[]
@@ -159,22 +172,14 @@ The number of modes that share each stored amplitude: 1 for `Workspace`, 3 for `
 multiplicity(::Workspace) = 1
 multiplicity(::WorkspaceC3) = 3
 
-# array positions of +R^(r-1) g_m and -R^(r-1) g_m: one per mode (Workspace), or one per rotation and mode (C3)
-mode_positions(kp::AbstractVector, km::AbstractVector, r, m) = kp[m], km[m]
-mode_positions(kp::AbstractMatrix, km::AbstractMatrix, r, m) = kp[r, m], km[r, m]
-
-# the threads of a workspace's FFT plans; other workspaces (of packages that build on MoireRelax) do their own FFTs
-fft_thread_count(ws::Union{Workspace,WorkspaceC3}) = ws.fft_threads
-fft_thread_count(::AbstractWorkspace) = 1
-
-# Polyester's tasks keep their threads busy for a while after a loop: before an FFT on several threads, put them to
-# sleep so that FFTW's tasks get the threads (as ThreadingUtilities advises; without it, threaded FFTs were no faster).
-# sleep_all_tasks must not meet a loop that is handing a task its part, which the task would then skip: with relaxations
-# running at the same time, most evaluations came out wrong. So the tasks are first reserved, as @batch reserves them,
-# and put to sleep only if all of them were free; if some are taken (by another relaxation running at the same time, or
-# by a loop around this one), this FFT runs without the gain
-function before_fft(ws::AbstractWorkspace)
-    fft_thread_count(ws) > 1 || return nothing
+# Before an FFT on several threads. Polyester's worker tasks, which run the threaded loops (@batch), keep spinning on
+# their threads for a while after a loop, and FFTW's threads cannot start until they stop: without this, threaded FFTs
+# were no faster than serial ones. sleep_all_tasks puts the workers to sleep at once. It must not do so while another
+# loop (of a relaxation running at the same time, or a threaded loop around this one) is handing a worker its part,
+# which that worker would then skip. So the workers are first reserved, as @batch reserves them, and put to sleep only
+# if all of them could be reserved; otherwise the FFT runs without that, correctly but more slowly.
+function before_fft(ws::Union{Workspace,WorkspaceC3})
+    ws.fft_threads > 1 || return nothing
     threads, torelease = request_threads(Threads.nthreads() - 1)
     sum(length, threads; init = 0) == Threads.nthreads() - 1 && sleep_all_tasks()
     free_threads!(torelease)
@@ -185,8 +190,8 @@ end
     grid_orbits(lattice, N)
 
 The C3 orbits of the N × N grid of the cell of `lattice`: `orb[r, k]` is the linear index of ``R^{r-1} p_k``, with
-``p_k`` the first point of orbit k and R the rotation by 2π/3 (`rotation(lattice)`, in the basis a1, a2). A point that R
-leaves fixed is an orbit of one point, whose index appears three times in its column (reference, C3 symmetry).
+``p_k`` the first point of orbit k and R the rotation by 2π/3 of the grid points (`rotation(lattice)`, in the basis a1,
+a2). A point that R leaves in place is an orbit of one point, whose index fills its column of `orb`.
 """
 function grid_orbits(lat::Lattice, N::Integer)
     R = rotation(lat)   # the rotation by 2π/3 of the grid points (i1, i2)
@@ -207,20 +212,20 @@ end
 """
     to_grid!(ws, u, moire) -> ws.D
 
-The displacement fields on the grid of `ws`, ``u_x + i u_y`` (units a) of each field in `ws.D` (N × N × nf), from the
-mode amplitudes `u` (columns u_para, u_perp of each field; reference, Conventions), by one FFT. Overwrites `ws.W` and
-`ws.D`.
+The displacement fields on the grid of `ws` from their mode amplitudes `u` (columns u_para, u_perp of each field;
+reference, Conventions), by one FFT: `ws.D[:, :, f]` holds ``u_x + i u_y`` of field f (units a) at each grid point.
+Overwrites `ws.W` and `ws.D`.
 """
 function to_grid!(ws::Union{Workspace,WorkspaceC3}, u::AbstractMatrix, moire::MoireGeometry)
     (; W, D, pB, nf, kp, km) = ws
     (; g, invdotgg) = moire
     mult = multiplicity(ws)
     @batch for m in eachindex(g)
-        cu = -im * g[m] * invdotgg[m] # at +g: u_x + i u_y = cu (u_para + i u_perp)
+        cu = -im * g[m] * invdotgg[m]   # at +g, u_x + i u_y = cu (u_para + i u_perp)
         for f in 1:nf
             cp, cm = cu * (u[m, 2f - 1] + im * u[m, 2f]), -cu * (conj(u[m, 2f - 1]) + im * conj(u[m, 2f]))
-            for r in 1:mult
-                p, q = mode_positions(kp, km, r, m)
+            for r in 1:mult             # the modes g, Rg, R²g of a star (C3) get the phases ω3
+                p, q = kp[r, m], km[r, m]   # (W indexed with kp[r, m], km[r, m] directly was slower)
                 W[p, f], W[q, f] = ω3[r] * cp, ω3[r] * cm
             end
         end
@@ -233,16 +238,16 @@ end
     scalar_to_grid!(ws, c, moire) -> Matrix
 
 The real scalar field ``2\\,\\mathrm{Re} \\sum_g c_g e^{i g \\cdot r}`` on the grid of `ws`, from one coefficient per
-stored mode (C3: per star, the same coefficient on its three modes), by one FFT in the buffers of `ws` (which it
-overwrites). For the dilation and the rotation of a field with the amplitudes `u`, use `u[:, 2f - 1] / L` and
-`u[:, 2f] / L` (reference, Conventions). Returns a new array.
+stored mode (C3: one per star, the same for its three modes), by one FFT in the buffers of `ws`, which it overwrites.
+With `c = u[:, 2f - 1] / L` it gives the dilation ``\\nabla \\cdot u_f`` of field f, and with `c = u[:, 2f] / L` its
+rotation ``\\hat z \\cdot \\nabla \\times u_f`` (reference, Conventions). Returns a new array.
 """
 function scalar_to_grid!(ws::Union{Workspace,WorkspaceC3}, c::AbstractVector, moire::MoireGeometry)
     (; W, D, pB, kp, km) = ws
     length(c) == length(moire.g) ||
         throw(DimensionMismatch("one coefficient per mode: got $(length(c)) for $(length(moire.g)) modes"))
     for m in eachindex(c), r in 1:multiplicity(ws)
-        p, q = mode_positions(kp, km, r, m)
+        p, q = kp[r, m], km[r, m]
         W[p, 1], W[q, 1] = c[m], conj(c[m])
     end
     before_fft(ws)
@@ -253,11 +258,11 @@ end
 """
     grid_to_points(F, ws, moire, xs, ys) -> Matrix
 
-The values at the Cartesian points `xs` × `ys` (units L) of a periodic field given by its values `F` on the grid of `ws`
-(an N × N or N1 × N2 array, e.g. a slice of `to_grid!`, `scalar_to_grid!`, or a function of them and of `ws.ϕ0`), by
-bilinear interpolation between the grid points (`cell_coordinates`). For a grid fine enough for the field, e.g. a
-workspace with the same modes on a grid several times larger than the minimal one, the interpolation error is a small
-fraction of a percent; use it for plots and cuts, not for energies.
+The values at the Cartesian points `xs` × `ys` (units L) of a periodic field given on the grid of `ws` (an N × N or
+N1 × N2 array `F`: a slice of `to_grid!` or `scalar_to_grid!`, or anything computed from them and from `ws.ϕ0`), by
+bilinear interpolation between the grid points (`cell_coordinates`). On a grid fine enough for the field, e.g. a
+workspace with the same modes on a grid several times larger than the smallest one, the error is a small fraction of a
+percent: use it for plots and cuts, not for energies.
 """
 function grid_to_points(F::AbstractMatrix, ws::AbstractWorkspace, moire::MoireGeometry, xs, ys)
     size(F) == (size(ws.ϕ0, 1), size(ws.ϕ0, 2)) ||
@@ -270,7 +275,8 @@ end
 supercell_matrix(ws::Workspace) = ws.S
 supercell_matrix(::WorkspaceC3) = [1 0; 0 1]
 
-# bilinear interpolation at the point t (periodic, in units of the grid: F[i, j] at t = ((i - 1)/N1, (j - 1)/N2))
+# bilinear interpolation of the periodic grid array F at the point t, in units of the grid (F[i, j] is at
+# t = ((i - 1)/N1, (j - 1)/N2))
 function interpolate_periodic(F, t)
     N1, N2 = size(F)
     t1, t2 = mod(t[1], 1) * N1, mod(t[2], 1) * N2
@@ -283,18 +289,19 @@ end
 """
     from_grid!(dVdu, ws, moire) -> dVdu
 
-The gradient ``\\partial_{\\mathrm{Re}\\,u}\\langle V\\rangle + i\\,\\partial_{\\mathrm{Im}\\,u}\\langle V\\rangle`` per
-mode (C3: per star, the gradient of one of its modes) from the forces ``\\partial V/\\partial u_x + i\\,\\partial
-V/\\partial u_y`` on each field in `ws.D`, by one FFT in place. The adjoint of `to_grid!`.
+The gradient of ⟨V⟩ per mode, ``\\partial \\langle V \\rangle/\\partial (\\mathrm{Re}\\,u) + i\\,\\partial \\langle V
+\\rangle/\\partial (\\mathrm{Im}\\,u)``, from the forces ``\\partial V/\\partial u_x + i\\,\\partial V/\\partial u_y`` of
+each field on the grid in `ws.D`, by one FFT in place: the adjoint of `to_grid!`. With C3 symmetry, it is the
+gradient with respect to the amplitude of the first mode of each star.
 """
 function from_grid!(dVdu::AbstractMatrix, ws::Union{Workspace,WorkspaceC3}, moire::MoireGeometry)
     (; D, pF, nf, kp, km) = ws
     (; g, invdotgg) = moire
-    N2 = length(ws.ϕ0) # number of grid points
+    N2 = length(ws.ϕ0) # the number of grid points
     before_fft(ws)
     pF * D
     @batch for m in eachindex(g)
-        p, q = mode_positions(kp, km, 1, m)
+        p, q = kp[1, m], km[1, m]
         for f in 1:nf
             Fp, Fm = conj(g[m]) * D[p, f], g[m] * conj(D[q, f])
             dVdu[m, 2f - 1] = im * (Fp + Fm) * invdotgg[m] / N2
@@ -304,31 +311,35 @@ function from_grid!(dVdu::AbstractMatrix, ws::Union{Workspace,WorkspaceC3}, moir
     return dVdu
 end
 
-### Stacking energy on the grid
+### The stacking energy on the grid
 
 """
     stacking_energy!(f, dVdu, u, moire, ws) -> ⟨V⟩
 
-Stacking energy ⟨V⟩ on the grid and, unless `dVdu === nothing`, its gradient `dVdu` = ∂⟨V⟩/∂(Re u) + i ∂⟨V⟩/∂(Im u)
-per mode, from the local energy `f(ϕ0, u_1, …, u_nf) -> (V, ∂V/∂u_1, …, ∂V/∂u_nf)` at each grid point (2-vectors:
-the rigid disregistry ϕ0 and the fields u_f), e.g. `Interface(V)` for a bilayer. The grid points are shared out between
-the threads, so `f` must not write to shared state. WorkspaceC3 evaluates f on one point per C3 orbit (reference).
+The stacking energy ⟨V⟩, the mean of the local energy over the grid of `ws`, and, unless `dVdu === nothing`, its
+gradient per mode, `dVdu` = ∂⟨V⟩/∂(Re u) + i ∂⟨V⟩/∂(Im u), for the mode amplitudes `u`. The model gives the local
+energy `f(ϕ0, u_1, …, u_nf)`, which returns `(V, ∂V/∂u_1, …, ∂V/∂u_nf)` at one grid point; its arguments are the rigid
+disregistry ϕ0 and the fields u_f there, and the derivatives are 2-vectors too. For a bilayer, `f` is `Interface(V)`.
+The grid points are shared out between the threads, so `f` must not write to shared state. With `WorkspaceC3`, `f` is
+evaluated on one point of each C3 orbit.
 """
 function stacking_energy!(f::F, dVdu, u, moire, ws::Union{Workspace,WorkspaceC3}) where {F}
     D = to_grid!(ws, u, moire)
-    E = _stacking_energy!(f, D, ws, Val(ws.nf))::Float64   # Val: the number of fields is known when compiling the loop
+    E = grid_energy!(f, D, ws, Val(ws.nf))::Float64     # Val: the loop is compiled for the number of fields
     dVdu === nothing || from_grid!(dVdu, ws, moire)
     return E / length(ws.ϕ0)
 end
 
-# The grid loops run over nchunks(n) chunks of consecutive points (or C3 orbits), shared out between the threads; each
-# is a @simd ivdep loop, which the compiler vectorizes if the local energy has no branches (reference, Stacking energy)
-const CHUNK = 512                                       # the most points of a chunk
-nchunks(n) = max(cld(n, CHUNK), min(Threads.nthreads(), cld(n, 64)))   # also one per thread, while chunks have ≥ 64
-chunk(c, nc, n) = (l = cld(n, nc); (c - 1) * l + 1:min(c * l, n))      # the points of chunk c of nc
+# The grid loops run over chunks of consecutive grid points (or C3 orbits). Polyester's threads share out the chunks,
+# and each chunk is a @simd loop, which the compiler vectorizes, computing several points at once, when the local
+# energy has no branches (as VdV_fast has none). A chunk has at most CHUNK points, and there is at least one chunk per
+# thread as long as the chunks keep 64 points or more.
+const CHUNK = 512
+nchunks(n) = max(cld(n, CHUNK), min(Threads.nthreads(), cld(n, 64)))
+chunk(c, nc, n) = (l = cld(n, nc); (c - 1) * l + 1:min(c * l, n))      # the indices of chunk c of nc, out of 1:n
 
-# every grid point p (linear index), with the field i at D[p + (i - 1) N²]
-function _stacking_energy!(f::F, D, ws::Workspace, nf::Val) where {F}
+# Workspace: every grid point p (a linear index); field i is at D[p + (i - 1) N2], with N2 the number of grid points
+function grid_energy!(f::F, D, ws::Workspace, nf::Val) where {F}
     N2, ϕ0 = length(ws.ϕ0), ws.ϕ0
     E, nc = 0.0, nchunks(N2)
     @batch reduction = ((+, E),) for c in 1:nc
@@ -337,8 +348,8 @@ function _stacking_energy!(f::F, D, ws::Workspace, nf::Val) where {F}
     return E
 end
 
-# one point of each C3 orbit, and the forces on the other points as rotated copies
-function _stacking_energy!(f::F, D, ws::WorkspaceC3, nf::Val) where {F}
+# WorkspaceC3: the first point of each C3 orbit, whose forces are copied, rotated, to the other two points
+function grid_energy!(f::F, D, ws::WorkspaceC3, nf::Val) where {F}
     N2, ϕ0, orb = length(ws.ϕ0), ws.ϕ0, ws.orb
     no = size(orb, 2)
     E, nc = 0.0, nchunks(no)
@@ -348,47 +359,40 @@ function _stacking_energy!(f::F, D, ws::WorkspaceC3, nf::Val) where {F}
     return E
 end
 
-# ivdep: an iteration reads and writes the fields only at its own point p (D[p + (i - 1) N²], p ≤ N²)
-@inline function point_chunk!(f::F, D, ϕ0, r, N2, nf) where {F}
+# The points of one chunk; the forces replace the fields in D. ivdep tells the compiler that the iterations are
+# independent: each reads and writes D only at its own point p
+@inline function point_chunk!(f::F, D, ϕ0, points, N2, nf) where {F}
     E = 0.0
-    @inbounds @simd ivdep for p in r
-        E += point_energy!(f, D, ϕ0, p, N2, nf)
+    @inbounds @simd ivdep for p in points
+        v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
+        for i in eachindex(z)
+            D[p + (i - 1) * N2] = z[i]
+        end
+        E += v
     end
     return E
 end
 
-# ivdep: the orbits are disjoint, so the points one iteration reads and writes are touched by no other
-@inline function orbit_chunk!(f::F, D, ϕ0, orb, r, N2, nf) where {F}
+# The orbits of one chunk; each writes its forces on its three points, rotated by the phases ω3. ivdep: the orbits are
+# disjoint, so the points that an iteration reads and writes belong to it alone
+@inline function orbit_chunk!(f::F, D, ϕ0, orb, orbits, N2, nf) where {F}
     E = 0.0
-    @inbounds @simd ivdep for k in r
-        E += orbit_energy!(f, D, ϕ0, orb, k, N2, nf)
+    @inbounds @simd ivdep for k in orbits
+        p = orb[1, k]
+        v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
+        for r in 3:-1:1, i in eachindex(z)          # r = 1 last: a point that C3 leaves in place keeps its own force
+            D[orb[r, k] + (i - 1) * N2] = ω3[r] * z[i]
+        end
+        E += ifelse(orb[2, k] == p, 1, 3) * v       # such a point is an orbit of one point
     end
     return E
 end
 
-# V at the grid point p, with its forces written back at p (in bounds in the chunk loops)
-Base.@propagate_inbounds function point_energy!(f::F, D, ϕ0, p, N2, nf) where {F}
-    v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
-    for i in eachindex(z)
-        D[p + (i - 1) * N2] = z[i]
-    end
-    return v
-end
-
-# V of the C3 orbit k, from its first point p, with the rotated forces written on all its points
-Base.@propagate_inbounds function orbit_energy!(f::F, D, ϕ0, orb, k, N2, nf) where {F}
-    p = orb[1, k]
-    v, z = local_energy(f, ϕ0[p], D, p, N2, nf)
-    for r in 3:-1:1, i in eachindex(z)                  # r = 1 last, for a C3-invariant point
-        D[orb[r, k] + (i - 1) * N2] = ω3[r] * z[i]
-    end
-    return ifelse(orb[2, k] == p, 1, 3) * v             # a C3-invariant point is an orbit of its own
-end
-
-# f at the grid point p, with the fields u_f as 2-vectors -> (V, the forces ∂V/∂u_f as complex numbers). @inbounds
-# (p ≤ N², i ≤ nf): with the bounds check, the threaded loops are slower
+# The local energy f at the grid point p: the fields go in as 2-vectors (u_x, u_y), and the energy V and the forces
+# ∂V/∂u_f as complex numbers come out. The call of f is inlined (it is too large to be inlined by default), so that
+# the compiler sees the whole loop body, as in a loop written by hand
 @inline function local_energy(f::F, ϕ0, D, p, N2, nf::Val) where {F}
     u = ntuple(i -> (w = @inbounds D[p + (i - 1) * N2]; SA[real(w), imag(w)]), nf)
-    VdV = @inline f(ϕ0, u...)   # @inline: as fast as a hand-written loop (f is too large to be inlined by default)
+    VdV = @inline f(ϕ0, u...)
     return first(VdV), map(d -> complex(d[1], d[2]), Base.tail(VdV))
 end

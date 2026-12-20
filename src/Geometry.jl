@@ -5,13 +5,18 @@
     MoireGeometry(M, ws)
     MoireGeometry(M, bvecs; lattice = Hexagonal())
 
-The moiré of the relative deformation `M` of two layers (`moire_matrix`), on the modes of the workspace `ws` or of the
-reciprocal coordinates `bvecs` (e.g. those saved with a run): the moiré length `L`, the mean length of the moiré lattice
-vectors ``M^{-1} a_1``, ``M^{-1} a_2`` (units a); the moiré reciprocal vectors `g` ``= L M^\\mathsf{T} b`` of the modes
-as ``g_x + i g_y`` (units 1/L), with `invdotgg` ``= 1/|g|^2``; and `G`, the matrix whose columns are the moiré
-reciprocal lattice vectors ``g_i = L M^\\mathsf{T} b_i`` (units 1/L), so that ``g_i \\cdot r = b_i \\cdot \\phi_0``
-for a point `r` (units L) with the rigid disregistry ``\\phi_0 = M r`` (`cell_coordinates`); and the `lattice` of the
-workspace. With `WorkspaceC3`, `M` must be a scaling times a rotation.
+The moiré of two layers with the relative deformation `M` (`moire_matrix`), on the modes of the workspace `ws`, or on
+modes given by their reciprocal coordinates `bvecs` (e.g. those saved with a run). Its fields:
+
+- `L`: the moiré length, the mean length of the moiré lattice vectors ``M^{-1} a_1`` and ``M^{-1} a_2`` (units a)
+- `g`: the moiré reciprocal vectors ``g = L M^\\mathsf{T} b`` of the modes, as ``g_x + i g_y`` (units 1/L), and
+  `invdotgg` ``= 1/|g|^2``
+- `G`: the matrix whose columns are the moiré reciprocal lattice vectors ``g_i = L M^\\mathsf{T} b_i`` (units 1/L), so
+  that ``g_i \\cdot r = b_i \\cdot \\phi_0`` at a point `r` (units L) with the rigid disregistry ``\\phi_0 = M r``
+  (`cell_coordinates`)
+- `lattice`: the monolayer lattice of the workspace
+
+With `WorkspaceC3`, `M` must be a scaling times a rotation (a twist and an isotropic mismatch).
 """
 struct MoireGeometry{T,LAT<:Lattice}
     L::T                    # mean length of the moiré lattice vectors M⁻¹a1, M⁻¹a2 (units a)
@@ -37,7 +42,8 @@ function MoireGeometry(M::AbstractMatrix, ws::AbstractWorkspace)
 end
 
 # whether moire is on the modes of ws: its wavevectors are g = G x for the reciprocal coordinates x of the modes of ws,
-# in their order (a geometry of another workspace with as many modes, e.g. another supercell, gives wrong energies)
+# in their order. A geometry built for another workspace with as many modes, e.g. another supercell, would give wrong
+# energies without an error
 function on_modes(moire::MoireGeometry, ws)
     (; g, G) = moire
     length(g) == size(ws.bvecs, 2) || return false
