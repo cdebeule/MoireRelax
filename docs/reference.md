@@ -111,8 +111,11 @@ plots ([Real-space fields](#real-space-fields)).
   $1/L$; the lattice vectors and the disregistry $\phi$ are real 2-vectors (`SVector{2}`).
 - Fields: the solver relaxes $n_f$ displacement fields $u_f$, $f = 1, \dots, n_f$. They are the layer displacements of
   a stack, or combinations of them that the stacking energy depends on, e.g. $u = u_1 - u_2$ for a bilayer, or
-  $u_1 - u_3$ and $u_1 - 2u_2 + u_3$ for a trilayer of identical layers. The elastic energy must be diagonal in the
-  fields: $E_\mathrm{el} = \sum |u|^2/(K L^2)$, with one compliance $K$ per column. For a layer, the compliances are
+  $u_1 - u_3$ and $u_1 - 2u_2 + u_3$ for a trilayer of identical layers. The fields are Eulerian: $r$ is the position
+  after the relaxation, because the stacking energy compares the layers at the same position. As functions of the
+  position before the relaxation (Lagrangian fields), the layer displacements differ at second order, and $u_1 - u_2$
+  of two identical layers only at third order. The elastic energy must be diagonal in the fields:
+  $E_\mathrm{el} = \sum |u|^2/(K L^2)$, with one compliance $K$ per column. For a layer, the compliances are
   $1/(\lambda + 2\mu)$ and $1/\mu$; for $u_1 - u_2$, they are the sums of those of the two layers.
 - Compliances `K`: one row for all modes ($1 \times 2n_f$), or one row per mode ($n \times 2n_f$, e.g. for an
   effective bilayer).
