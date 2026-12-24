@@ -40,8 +40,7 @@ The area of the cell of `lattice` (units of the lattice constant squared).
 cell_area(::Hexagonal) = sqrt(3) / 2
 
 # the shell of the reciprocal vector n1 b1 + n2 b2: shell s of the hexagonal lattice has max(|n1|, |n2|, |n1 - n2|) = s
-shell(::Hexagonal, n) = hexnorm(n)
-hexnorm(n) = max(abs(n[1]), abs(n[2]), abs(n[1] - n[2]))
+shell(::Hexagonal, n) = max(abs(n[1]), abs(n[2]), abs(n[1] - n[2]))
 
 # the representative wavevectors (n1, n2) of N_shell shells, one of each ±g, ordered by shell (make_bvecs)
 cell_wavevectors(::Hexagonal, N_shell) = make_bvecs(N_shell)

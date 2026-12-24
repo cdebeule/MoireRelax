@@ -5,13 +5,18 @@
     MoireGeometry(M, ws)
     MoireGeometry(M, bvecs; lattice = Hexagonal())
 
-The moiré of the relative deformation `M` of two layers (`moire_matrix`), on the modes of the workspace `ws` or of the
-reciprocal coordinates `bvecs` (e.g. those saved with a run): the moiré length `L`, the mean length of the moiré lattice
-vectors ``M^{-1} a_1``, ``M^{-1} a_2`` (units a); the moiré reciprocal vectors `g` ``= L M^\\mathsf{T} b`` of the modes
-as ``g_x + i g_y`` (units 1/L), with `invdotgg` ``= 1/|g|^2``; and `G`, the matrix whose columns are the moiré
-reciprocal lattice vectors ``g_i = L M^\\mathsf{T} b_i`` (units 1/L), so that ``g_i \\cdot r = b_i \\cdot \\phi_0``
-for a point `r` (units L) with the rigid disregistry ``\\phi_0 = M r`` (`cell_coordinates`); and the `lattice` of the
-workspace. With `WorkspaceC3`, `M` must be a scaling times a rotation.
+The moiré of two layers with the relative deformation `M` (`moire_matrix`), on the modes of the workspace `ws`, or on
+modes given by their reciprocal coordinates `bvecs` (e.g. those saved with a run). Its fields:
+
+- `L`: the moiré length, the mean length of the moiré lattice vectors ``M^{-1} a_1`` and ``M^{-1} a_2`` (units a)
+- `g`: the moiré reciprocal vectors ``g = L M^\\mathsf{T} b`` of the modes, as ``g_x + i g_y`` (units 1/L), and
+  `invdotgg` ``= 1/|g|^2``
+- `G`: the matrix whose columns are the moiré reciprocal lattice vectors ``g_i = L M^\\mathsf{T} b_i`` (units 1/L), so
+  that ``g_i \\cdot r = b_i \\cdot \\phi_0`` at a point `r` (units L) with the rigid disregistry ``\\phi_0 = M r``
+  (`cell_coordinates`)
+- `lattice`: the monolayer lattice of the workspace
+
+With `WorkspaceC3`, `M` must be a scaling times a rotation (a twist and an isotropic mismatch).
 """
 struct MoireGeometry{T,LAT<:Lattice}
     L::T                    # mean length of the moiré lattice vectors M⁻¹a1, M⁻¹a2 (units a)
@@ -25,10 +30,12 @@ function MoireGeometry(M::AbstractMatrix, bvecs::AbstractMatrix{<:Real}; lattice
     (a1, a2), (b1, b2) = lattice_vectors(lattice), reciprocal_vectors(lattice)
     L = (norm(M \ a1) + norm(M \ a2)) / 2
     G = L * SMatrix{2,2}(transpose(M)) * [b1 b2]
-    # g = x1 g1 + x2 g2 of the mode with the reciprocal coordinates x, as g_x + i g_y
-    g = [complex(G[1, 1] * x[1] + G[1, 2] * x[2], G[2, 1] * x[1] + G[2, 2] * x[2]) for x in eachcol(bvecs)]
+    g = [wavevector(G, x) for x in eachcol(bvecs)]
     return MoireGeometry(L, g, (@. 1 / abs2(g)), G, lattice)
 end
+
+# the wavevector g = x1 g1 + x2 g2 with the reciprocal coordinates x, as g_x + i g_y (g1, g2: the columns of G)
+wavevector(G, x) = complex(G[1, 1] * x[1] + G[1, 2] * x[2], G[2, 1] * x[1] + G[2, 2] * x[2])
 
 function MoireGeometry(M::AbstractMatrix, ws::AbstractWorkspace)
     ws isa WorkspaceC3 && !is_scaled_rotation(M) &&
@@ -36,16 +43,23 @@ function MoireGeometry(M::AbstractMatrix, ws::AbstractWorkspace)
     return MoireGeometry(M, ws.bvecs; lattice = ws.lattice)
 end
 
-# whether moire is on the modes of ws: its wavevectors are g = G x for the reciprocal coordinates x of the modes of ws,
-# in their order (a geometry of another workspace with as many modes, e.g. another supercell, gives wrong energies)
-function on_modes(moire::MoireGeometry, ws)
+"""
+    check_modes(moire, ws)
+
+Throws a `DimensionMismatch` unless `moire` is on the modes of the workspace `ws`: its wavevectors must be ``g = G x``
+for the reciprocal coordinates ``x`` of the modes of `ws` (`ws.bvecs`), in their order, as `MoireGeometry(M, ws)`
+builds them. A geometry built for another workspace with as many modes, e.g. another supercell, would otherwise give
+wrong energies without an error.
+"""
+function check_modes(moire::MoireGeometry, ws)
     (; g, G) = moire
-    length(g) == size(ws.bvecs, 2) || return false
-    return all(eachindex(g)) do m
-        x1, x2 = ws.bvecs[1, m], ws.bvecs[2, m]
-        gx = complex(G[1, 1] * x1 + G[1, 2] * x2, G[2, 1] * x1 + G[2, 2] * x2)
-        abs(g[m] - gx) <= 1e-9 * (1 + abs(gx))
-    end
+    on_modes = length(g) == size(ws.bvecs, 2) &&
+               all(abs(g[m] - wavevector(G, x)) <= 1e-9 * (1 + abs(wavevector(G, x)))
+                   for (m, x) in enumerate(eachcol(ws.bvecs)))
+    on_modes || throw(DimensionMismatch("the geometry ($(length(g)) modes) is not on the modes of the workspace " *
+                                        "($(size(ws.bvecs, 2)), in their order): build it from the workspace, e.g. " *
+                                        "with MoireGeometry(M, ws)"))
+    return nothing
 end
 
 # whether M = s R(φ): equal diagonal and opposite off-diagonal entries, to rounding relative to the size of M

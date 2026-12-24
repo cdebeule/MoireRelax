@@ -1,7 +1,7 @@
 name = "MoireRelax"
 uuid = "2e73559a-888f-4f9c-a7e2-5eba2b9ee14e"
 authors = ["Christophe De Beule"]
-version = "0.2.1"
+version = "0.2.2"
 
 [deps]
 FFTW = "7a1cc6ca-52ef-59f5-83cd-3a7055c09341"

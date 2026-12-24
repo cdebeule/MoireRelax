@@ -22,13 +22,18 @@ function supercell_wavevectors(lat::Lattice, S, N_shell)
     return [ms[k][i] for i in 1:2, k in order], [ps[k][i] / d for i in 1:2, k in order]
 end
 
-# the modes and grid of the moiré cell (S = nothing: the modes of cell_wavevectors, in their order) or of the supercell
-# S (by shell): the grid indices m of the modes, their reciprocal coordinates x (= m for the moiré cell) and the grid
-# size, per direction the smallest FFT-friendly size ≥ pad (2 max|m| + 1), or N × N for N > 0
+# The modes and grid of the moiré cell (S = nothing; the modes of cell_wavevectors, in their order) or of the supercell
+# S (ordered by shell): the grid indices m of the modes, their reciprocal coordinates x (x = m for the moiré cell), and
+# the grid size: N × N if N > 0, otherwise, per direction, the smallest size ≥ pad (2 max|m| + 1) whose prime factors
+# are 2, 3, 5 and 7, which FFTW handles fast
 function cell_modes(lat::Lattice, N_shell, S, N, pad)
     fftsize(n) = N > 0 ? N : nextprod((2, 3, 5, 7), ceil(Int, pad * (2n + 1)))
-    m, x = S === nothing ? (cell_wavevectors(lat, N_shell), cell_wavevectors(lat, N_shell)) :
-           supercell_wavevectors(lat, S, N_shell)
+    if S === nothing
+        m = cell_wavevectors(lat, N_shell)
+        x = m           # in the moiré cell, the reciprocal coordinates are the grid indices
+    else
+        m, x = supercell_wavevectors(lat, S, N_shell)
+    end
     return m, x, (fftsize(maximum(abs, m[1, :])), fftsize(maximum(abs, m[2, :])))
 end
 
@@ -53,9 +58,10 @@ to a `Workspace` or a supercell; a `Workspace` solution transfers to a `Workspac
 may be anything with the field bvecs, e.g. (; bvecs = params["bvecs"]) of a saved run (then pass `c3` for a C3 run).
 """
 function transfer_modes(X, wsa, wsb; c3::Bool = wsa isa WorkspaceC3)
-    # keys: 27720x is an integer for det S ≤ 12 (27720 = lcm(1, …, 12)); beyond, the same rational gives the same
-    # double (correctly rounded division), and two different modes share a key only if the lcm of the determinants
-    # exceeds 27720
+    # The modes are matched by their reciprocal coordinates x, fractions with the denominator det S. 27720x is an
+    # integer for det S ≤ 12 (27720 = lcm(1, …, 12)), so its rounding is an exact key. For larger det S, equal fractions
+    # still give equal doubles (the division is correctly rounded), and two different modes can share a key only if
+    # the lcm of the two determinants exceeds 27720
     key(x) = (round(Int, 27720x[1]), round(Int, 27720x[2]))
     pos = Dict{NTuple{2,Int},Int}()
     for (m, x) in enumerate(eachcol(wsa.bvecs))

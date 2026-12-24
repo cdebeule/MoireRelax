@@ -1,4 +1,9 @@
-# Harmonic model of the interlayer coupling, used to precondition the solvers (derivation: reference)
+# The harmonic model of the interlayer coupling, which preconditions both solvers. Near its minimum, the stacking energy
+# of the interface between the layers i and j is V ≈ V_min + k |u_i - u_j|²/2, so the interlayer energy is quadratic
+# in the fields, with the Hessian C (coupling_laplacian). Together with the elastic energy, which is diagonal in the
+# modes, it splits into a small nf × nf problem for each mode m and column type t (dilation or rotation):
+# E = Σ u_mt† A_mt u_mt, with A_mt = diag(1/(K_t L²)) + C/|g_m|². The DIIS solver steps with the inverse of A (damping!),
+# and LBFGS works in variables x in which A is the identity (precond). Derivation: reference, Harmonic model.
 
 """
     coupling_laplacian(nlayers, couplings)
@@ -49,11 +54,11 @@ function coupling_modes(K, C, t)
     return sK, Λ, Q
 end
 
-# the row of the mode m in an array that holds either one row for all modes (K: 1 × 2nf) or one row per mode (n × 2nf);
-# also for the per-mode decompositions built from K
+# the row of the mode m in an array that holds either one row for all modes (as K: 1 × 2nf) or one row per mode
+# (n × 2nf); also used for the lists of decompositions built from K
 @inline mode_row(A, m) = size(A, 1) == 1 ? 1 : m
 
-# coupling modes of column type t for every mode: one decomposition if K is one row for all modes, else one per mode
+# the coupling modes of the column type t: one decomposition if K is one row for all modes, else one per mode
 coupling_modes_per_g(K, C, t, n) =
     size(K, 1) == 1 ? [coupling_modes(vec(K), C, t)] : [coupling_modes(K[m, :], C, t) for m in 1:n]
 
@@ -129,57 +134,52 @@ end
 `out[m, 2f - 2 + t]` = Σ_i `S[f, i, m, t] x[m, 2i - 2 + t]` for the matrices `S` of `precond`, or with Sᵀ for
 `transpose = true` (gradients: ∂E/∂x = Sᵀ ∂E/∂u); `out` must not alias `x`.
 """
-transform!(out, S, x; transpose::Bool = false) = _transform!(out, S, x, Val(transpose))
-
-function _transform!(out, S, x, ::Val{tr}) where {tr} # Val(transpose) makes the choice at compile time
+function transform!(out, S, x; transpose::Bool = false)
     nf = size(S, 1)
-    @inbounds for t in 1:2, m in axes(x, 1), f in 1:nf
+    for t in 1:2, m in axes(x, 1), f in 1:nf
         acc = zero(eltype(out))
         for i in 1:nf
-            acc += (tr ? S[i, f, m, t] : S[f, i, m, t]) * x[m, 2i - 2 + t]
+            acc += (transpose ? S[i, f, m, t] : S[f, i, m, t]) * x[m, 2i - 2 + t]
         end
         out[m, 2f - 2 + t] = acc
     end
     return out
 end
 
-# The LBFGS objective in one threaded pass over the modes each way (LBFGSObjective): x is Optim's real vector, the real
-# and imaginary parts of the n × 2nf amplitudes in turn, so that x[2k - 1], x[2k] hold element k of the matrix.
+# The change of variables and the elastic energy of the LBFGS objective (LBFGSObjective), each in one threaded pass
+# over the modes. X is the solver's real vector x seen as the complex n × 2nf matrix of the variables (cplx).
 
-# u = S x (as transform!) and the elastic energy mult Σ |u|²/(K L²) of u (as elastic_energy)
-function sx_energy!(u, S, x, K, L, mult)
-    n, nf = size(u, 1), size(S, 1)
+# u = S x (as transform!), and the elastic energy mult Σ |u|²/(K L²) of u (as elastic_energy)
+function sx_energy!(u, S, X, K, L, mult)
+    nf = size(S, 1)
     E = 0.0
-    @batch reduction = ((+, E),) for m in 1:n
+    @batch reduction = ((+, E),) for m in axes(u, 1)
         Em = 0.0
-        for t in 1:2, f in 1:nf
+        @inbounds for t in 1:2, f in 1:nf
             acc = zero(eltype(u))
             for i in 1:nf
-                k = m + (2i - 3 + t) * n # linear index of the element (m, 2i - 2 + t)
-                acc += S[f, i, m, t] * complex(x[2k - 1], x[2k])
+                acc += S[f, i, m, t] * X[m, 2i - 2 + t]
             end
-            c = 2f - 2 + t
-            u[m, c] = acc
-            Em += abs2(acc) / K[mode_row(K, m), c]
+            u[m, 2f - 2 + t] = acc
+            Em += abs2(acc) / K[mode_row(K, m), 2f - 2 + t]
         end
         E += Em
     end
     return mult * E / L^2
 end
 
-# the gradient ∂E/∂x = Sᵀ ∂E/∂u into the real vector G, with ∂E/∂u = mult (2u/(K L²) + dVdu) per mode
-function gradient_x!(G, S, u, dVdu, K, L, mult)
-    n, nf = size(u, 1), size(S, 1)
-    @batch for m in 1:n
-        for t in 1:2, f in 1:nf
+# the gradient ∂E/∂x = Sᵀ ∂E/∂u, with ∂E/∂u = mult (2u/(K L²) + dVdu), into GX (the gradient seen as X is)
+function gradient_x!(GX, S, u, dVdu, K, L, mult)
+    nf = size(S, 1)
+    @batch for m in axes(u, 1)
+        @inbounds for t in 1:2, f in 1:nf
             acc = zero(eltype(u))
             for i in 1:nf
                 c = 2i - 2 + t
                 acc += S[i, f, m, t] * mult * (2u[m, c] / (K[mode_row(K, m), c] * L^2) + dVdu[m, c])
             end
-            k = m + (2f - 3 + t) * n
-            G[2k - 1], G[2k] = real(acc), imag(acc)
+            GX[m, 2f - 2 + t] = acc
         end
     end
-    return G
+    return GX
 end

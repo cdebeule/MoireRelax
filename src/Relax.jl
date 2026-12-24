@@ -1,11 +1,12 @@
-# relax_moire: minimization of the elastic plus stacking energy by LBFGS or DIIS (solvers: reference)
+# relax_moire minimizes the elastic plus stacking energy over the mode amplitudes, by LBFGS (minimize_lbfgs) or by a
+# damped fixed-point iteration with DIIS; both solvers are preconditioned by the harmonic model (Harmonic.jl)
 
 """
     elastic_energy(u, K, L, mult = 1)
 
-The elastic energy ``\\mathrm{mult} \\sum |u|^2 / (K L^2)`` (meV per monolayer cell) of the mode amplitudes `u`, with
-the compliances `K` as one row for all modes (1 × 2nf) or one row per mode (n × 2nf), the moiré length `L` and `mult`
-the number of modes that share each amplitude (`multiplicity(ws)`).
+The elastic energy ``\\mathrm{mult} \\sum |u|^2 / (K L^2)`` (meV per monolayer cell) of the mode amplitudes `u`: `K`
+holds the compliances of the columns, as one row for all modes (1 × 2nf) or one row per mode (n × 2nf), `L` is the
+moiré length and `mult` the number of modes that share each amplitude (`multiplicity(ws)`).
 """
 function elastic_energy(u, K, L, mult = 1)
     E = 0.0
@@ -34,20 +35,26 @@ energy_value(E) = throw(ArgumentError("potential! must return the energy as a re
     relax_moire(potential!, K, C, moire, ws; solver = :lbfgs, u0 = ComplexF64[], label = "", verbose = true, kwargs...)
         -> (; u, E_el, E_V, converged, iterations)
 
-Minimizes E = E_el + E_V over the mode amplitudes `u` (n × 2nf, columns u_para, u_perp of each field), with E_el = mult
-Σ |u|²/(K L²) and E_V = potential!(dVdu, u), the model's stacking energy ⟨V⟩, which also fills dVdu = ∂⟨V⟩/∂(Re u) + i
-∂⟨V⟩/∂(Im u) per mode unless dVdu === nothing. C is the Hessian of the harmonic interlayer energy with respect to the
-fields, used to precondition both solvers. The starting point is `u0` (zero if empty; it may come from fewer shells),
-taken row by row: a solution of a workspace of the other kind (with or without C3) or of another supercell goes through
-`transfer_modes` first. `moire` must be on the modes of `ws` (`MoireGeometry(M, ws)`). With `verbose`, each call prints
-one line with `label`, the solver, the iterations and the energies. The result is a named tuple:
-`u, E_el, E_V, converged = relax_moire(...)` also works.
+Minimizes the energy E = E_el + E_V over the mode amplitudes `u` (n × 2nf, the columns u_para and u_perp of each
+field), where
 
-  - solver = :lbfgs: rtol = 1e-6, atol = nothing, max_iter = 300, m = 5; further keywords go to `Optim.Options`
-  - solver = :diis: rtol = 1e-6, atol = 1e-14, max_iter = 300, max_iter_relax = 10, rtol_relax = 1e-2,
-    atol_relax = 1e-14, β_simplemix = 1, restart = 20, maxdim = 20, show_trace = false
+- E_el = mult Σ |u|²/(K L²) is the elastic energy (`elastic_energy`), with the compliances `K` of the columns;
+- E_V = `potential!(dVdu, u)` is the model's stacking energy ⟨V⟩, usually from `stacking_energy!`; unless
+  `dVdu === nothing`, `potential!` also fills `dVdu` with its gradient, ∂⟨V⟩/∂(Re u) + i ∂⟨V⟩/∂(Im u), per mode.
 
-The keywords are explained in the reference (Solvers).
+`C` is the Hessian of the harmonic interlayer energy with respect to the fields (nf × nf), which preconditions both
+solvers. `moire` must be on the modes of `ws` (`MoireGeometry(M, ws)`). The relaxation starts from `u0`, or from zero
+if it is empty; `u0` may come from fewer shells, since its rows are taken in order, so a solution of a workspace of the
+other kind (with or without C3) or of another supercell goes through `transfer_modes` first. With `verbose`, each call
+prints one line with `label`, the solver, the iterations and the energies. The result is a named tuple, which also
+unpacks as `u, E_el, E_V, converged = relax_moire(...)`.
+
+The keywords of the solvers and their defaults (reference, Solvers):
+
+  - `solver = :lbfgs`: `rtol = 1e-6`, `atol = nothing`, `max_iter = 300`, `m = 5`; further keywords go to
+    `Optim.Options` (`minimize_lbfgs`)
+  - `solver = :diis`: `rtol = 1e-6`, `atol = 1e-14`, `max_iter = 300`, `max_iter_relax = 10`, `rtol_relax = 1e-2`,
+    `atol_relax = 1e-14`, `β_simplemix = 1`, `restart = 20`, `maxdim = 20`, `show_trace = false`
 """
 Base.@nospecializeinfer function relax_moire(@nospecialize(potential!), K, C, moire, ws; solver::Symbol = :lbfgs,
                                              u0 = ComplexF64[], label = "", verbose::Bool = true, kwargs...)
@@ -57,15 +64,14 @@ Base.@nospecializeinfer function relax_moire(@nospecialize(potential!), K, C, mo
         throw(DimensionMismatch("K must be 1 × 2nf or n × 2nf = $((n, 2nf)), got $(size(K))"))
     isempty(u0) || size(u0, 2) == 2nf ||
         throw(DimensionMismatch("u0 must have 2nf = $(2nf) columns, got $(size(u0, 2))"))
-    on_modes(moire, ws) ||
-        throw(DimensionMismatch("moire is not on the modes of ws ($n modes, ws $(size(ws.bvecs, 2)), or another " *
-                                "order): build it with MoireGeometry(M, ws)"))
+    check_modes(moire, ws)
     solver in (:lbfgs, :diis) || throw(ArgumentError("unknown solver $solver: use :lbfgs or :diis"))
     u = zeros(ComplexF64, n, 2nf)
     n0 = min(n, size(u0, 1))
     n0 > 0 && (u[1:n0, :] .= u0[1:n0, :])
     mult = multiplicity(ws)
-    # invokelatest: a call that inference does not follow, so that only the solver in use is compiled
+    # The solvers are called through invokelatest, a call that the compiler does not follow when it compiles
+    # relax_moire, so that only the solver in use is compiled (reference, Precompilation)
     if solver === :lbfgs
         E_el, E_V, converged, iterations = invokelatest(_relax_lbfgs!, u, potential!, K, C, moire, mult; kwargs...)::
                                            Tuple{Float64,Float64,Bool,Int}
@@ -84,7 +90,8 @@ end
 
 ### LBFGS
 
-# LBFGS in the variables x of precond, u = S x; converged is Optim's gradient criterion
+# LBFGS in the variables x of the harmonic model (precond), u = S x, in which the Hessian is close to the identity;
+# converged means that the gradient met the tolerance
 Base.@nospecializeinfer function _relax_lbfgs!(u, @nospecialize(potential!), K, C, moire, mult; rtol = 1e-6,
                                                atol = nothing, max_iter = 300, m = 5, kwargs...)
     n, ncol, L = size(u, 1), size(u, 2), moire.L
@@ -98,12 +105,14 @@ Base.@nospecializeinfer function _relax_lbfgs!(u, @nospecialize(potential!), K, 
     return E_el, Optim.minimum(res) - E_el, Optim.g_converged(res), Optim.iterations(res)
 end
 
-cplx(x, n, ncol) = reshape(reinterpret(ComplexF64, x), n, ncol)  # x for Optim: real and imaginary parts
+# The real vector x of the solver as the complex n × ncol matrix of the variables: x holds their real and imaginary
+# parts in turn, so that x[2k - 1] and x[2k] are element k of the matrix
+cplx(x, n, ncol) = reshape(reinterpret(ComplexF64, x), n, ncol)
 
-# the energy E(x) of _relax_lbfgs! and its gradient G = ∂E/∂x, as fg!(F, G, x) for Optim (only_fg!); the change of
-# variables, the elastic energy and the gradient each take one threaded pass over the modes (Harmonic.jl)
+# The energy of _relax_lbfgs! as a function of x, E(x) = E_el + E_V at u = S x, with its gradient G = ∂E/∂x, as
+# fg!(F, G, x) (Optim's only_fg! convention: returns E, and fills G unless G === nothing)
 struct LBFGSObjective{TU,TS,TK}
-    potential!::Any # Any, so that the solver is compiled once for all models (reference, Precompilation)
+    potential!::Any # of type Any, so that the solver is compiled once for all models (reference, Precompilation)
     u::TU
     dVdu::TU
     S::TS
@@ -114,41 +123,53 @@ end
 
 function (o::LBFGSObjective)(F, G, x)
     (; u, dVdu, S, K, L, mult) = o
-    E_el = sx_energy!(u, S, x, K, L, mult)                      # u = S x and its elastic energy
+    n, ncol = size(u)
+    E_el = sx_energy!(u, S, cplx(x, n, ncol), K, L, mult)          # u = S x and its elastic energy
     E_V = energy_value(o.potential!(G === nothing ? nothing : dVdu, u))
-    G === nothing || gradient_x!(G, S, u, dVdu, K, L, mult)     # ∂E/∂x = Sᵀ ∂E/∂u
+    G === nothing || gradient_x!(cplx(G, n, ncol), S, u, dVdu, K, L, mult)   # ∂E/∂x = Sᵀ ∂E/∂u
     return E_el + E_V
 end
 
 """
-    minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 5, kwargs...)
+    minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 5, kwargs...) -> LBFGSResult
 
-LBFGS on `fg!(F, G, x)` (Optim's `only_fg!` convention) in variables `x` scaled such that the Hessian is ≈ 1, from
-`x0`. The gradient tolerance is `rtol` times the size of the solution, estimated from the first evaluation as
-``x_0 - \\partial E/\\partial x(x_0)`` (a Newton step for a unit Hessian), or `atol` if given; `m` is the history.
-The iterations are those of `Optim.LBFGS(; m)` with its defaults (HagerZhang's line search of LineSearches), run by a
-lean loop of this package (`LBFGSResult`, on which Optim's accessors `Optim.minimizer`, `Optim.minimum`,
-`Optim.iterations`, `Optim.f_calls`, `Optim.converged`, `Optim.g_converged` work). Further keywords go to
-`Optim.Options` (e.g. `show_trace = true`), and then Optim itself runs LBFGS and returns its result.
+Minimizes the function given by `fg!(F, G, x)` by LBFGS, from `x0`. `fg!` returns the value at `x` and, unless
+`G === nothing`, writes the gradient into `G` (Optim's `only_fg!` convention). The variables should be scaled such that
+the Hessian is close to the identity, as those of `precond` are. The iterations stop when the largest component of
+the gradient is at most `atol`, or, by default, `rtol` times the size of the solution, estimated from the first
+evaluation as the largest component of ``x_0 - \\partial E/\\partial x(x_0)`` (the Newton step for a unit Hessian).
+`m` is the number of past steps that LBFGS keeps.
+
+The iterations are those of Optim's `LBFGS(; m)` with its default settings, the same to the last bit, but run by a
+loop of this package, which is faster because it does not copy and compare the vectors as often as Optim does. It
+returns an `LBFGSResult`. Further keywords go to `Optim.Options` (e.g. `show_trace = true`): Optim then runs the
+iterations itself and returns its own result, which Optim's accessors (`Optim.minimizer(res)`, …) read as they read an
+`LBFGSResult`.
 """
 function minimize_lbfgs(fg!, x0; rtol = 1e-6, atol = nothing, max_iter = 300, m = 5, kwargs...)
     G0 = similar(x0)
     F0 = fg!(0.0, G0, x0)
     g_tol = something(atol, rtol * max(maximum(abs, x0 .- G0), eps()))
-    isempty(kwargs) && return lbfgs_hz(fg!, x0, F0, G0; g_tol, m, max_iter)
-    fresh = Ref(true) # the first call of optimize, at x0, is answered from F0, G0
-    fg0!(F, G, x) = fresh[] && (fresh[] = false; x == x0) ? (G === nothing || copyto!(G, G0); F0) : fg!(F, G, x)
-    d = OnceDifferentiable(only_fg!(fg0!), x0, 0.0)
-    return optimize(d, x0, LBFGS(; m), Optim.Options(; g_tol, iterations = max_iter, kwargs...))
+    if !isempty(kwargs)     # options for Optim: Optim runs the iterations
+        return optimize(only_fg!(fg!), x0, LBFGS(; m), Optim.Options(; g_tol, iterations = max_iter, kwargs...))
+    end
+    return lbfgs(fg!, x0, F0, G0; g_tol, m, max_iter)
 end
 
 """
     LBFGSResult
 
-The result of `minimize_lbfgs`: the fields `minimizer`, `minimum`, `iterations`, `f_calls` (evaluations, the first one
-included), `g_converged` (max |∂E/∂x| ≤ the gradient tolerance), `x_converged`, `f_converged` (no change of x or of E
-in the last step, as Optim), `g_residual` (max |∂E/∂x|) and `ls_success` (false if the line search failed); Optim's
-accessors (`Optim.minimizer(res)`, …, `Optim.converged(res)`: any of the three criteria) work on it.
+The result of `minimize_lbfgs`, with the fields
+
+- `minimizer`, `minimum`: the last point and the value there
+- `iterations`, `f_calls`: the iterations, and the evaluations of `fg!` (the one at `x0` included)
+- `g_converged`: whether the largest component of the gradient met the tolerance; `g_residual`: that component
+- `x_converged`, `f_converged`: whether the last step left the point or the value unchanged
+- `ls_success`: false if the line search failed (or the function was not finite at a new point)
+
+Optim's accessors work on it: `Optim.minimizer(res)`, `Optim.minimum(res)`, `Optim.iterations(res)`,
+`Optim.f_calls(res)`, `Optim.g_converged(res)`, and `Optim.converged(res)`, which is true if any of the three tests
+passed.
 """
 struct LBFGSResult
     minimizer::Vector{Float64}
@@ -174,101 +195,95 @@ Base.show(io::IO, r::LBFGSResult) =
     print(io, "LBFGSResult: E = $(r.minimum) after $(r.iterations) iterations ($(r.f_calls) evaluations); ",
           r.g_converged ? "converged" : "not converged", ", max |∇E| = $(r.g_residual)")
 
-# the line x + a s of an LBFGS iteration, for the line search: each evaluation of fg! at xn = muladd(a, s, x) (as
-# LineSearches computes it) is kept with its step `a`, so that the accepted step is not evaluated again
-mutable struct LBFGSLine{F}
-    fg!::F
-    x::Vector{Float64}
-    s::Vector{Float64}
-    xn::Vector{Float64}
-    gn::Vector{Float64}
-    a::Float64              # step of the last evaluation with the gradient (NaN: none on this line)
-    fn::Float64             # value of the last evaluation
-    nf::Int                 # evaluations so far, the one at x0 included
-end
-function evaluate!(L::LBFGSLine, a, gradient::Bool)
-    L.xn .= muladd.(a, L.s, L.x)
-    L.fn = Float64(L.fg!(0.0, gradient ? L.gn : nothing, L.xn))
-    L.a = gradient ? a : NaN
-    L.nf += 1
-    return L.fn
-end
-(L::LBFGSLine)(a) = evaluate!(L, a, false)                                          # the value along the line
-line_slope(L::LBFGSLine, a) = (evaluate!(L, a, true); real(dot(L.gn, L.s)))          # its derivative
-line_value_slope(L::LBFGSLine, a) = (evaluate!(L, a, true); (L.fn, real(dot(L.gn, L.s))))
-
-# LBFGS as Optim.LBFGS(; m) with its defaults: the two-loop recursion with the scaled initial inverse Hessian (Nocedal
-# & Wright 7.20), HagerZhang's line search from the step 1 (LineSearches), the restart along -∇E when the direction is
-# not a descent or the line search fails (once), the history dropped when sᵀy = 0, and Optim's stopping rules
-# (max |∇E| ≤ g_tol; no change of x; no change of E in two steps); the same iterates, without Optim's copies and checks
-# of every vector (reference, Solvers). F0, G0: the value and gradient at x0
-function lbfgs_hz(fg!::F, x0, F0, G0; g_tol, m, max_iter) where {F}
+# LBFGS from x0, where fg! has the value F0 and the gradient G0, with the steps and rules of Optim's LBFGS(; m)
+# (Nocedal & Wright, Numerical Optimization, Algorithm 7.5). Each iteration takes the direction d = -H g from the
+# history of the last m steps and changes of the gradient (twoloop!), then the step along d from Hager and Zhang's line
+# search, which starts from the step 1, and stores the new step in the history. The history starts again (k = 1, the
+# step along -g) when d does not go downhill or the line search fails, and after a step with sᵀy = 0. The iterations
+# stop when max |g| ≤ g_tol (converged), when a step leaves x unchanged or two steps in a row leave f unchanged, when
+# the line search fails twice in one iteration, or after max_iter iterations.
+function lbfgs(fg!::F, x0, F0, G0; g_tol, m, max_iter) where {F}
     x, g, f = Vector{Float64}(x0), Vector{Float64}(G0), Float64(F0)
-    s = similar(x)                                                  # search direction
-    S, Y = [fill(NaN, length(x)) for _ in 1:m], [fill(NaN, length(x)) for _ in 1:m]   # steps and gradient changes
-    ρ, α = fill(NaN, m), fill(NaN, m)
-    L = LBFGSLine(fg!, x, s, similar(x), similar(x), NaN, NaN, 1)
+    d = similar(x)                                          # the search direction
+    S, Y = [zeros(length(x)) for _ in 1:m], [zeros(length(x)) for _ in 1:m]   # past steps, changes of the gradient
+    ρ, α = zeros(m), zeros(m)                               # 1/(sᵀy) of each pair, and the two-loop's coefficients
+    line = LBFGSLine(fg!, x, d, similar(x), similar(x), NaN, NaN, 1)
     ls = LineSearches.HagerZhang()
-    gres = maximum(abs, g)
-    g_conv, x_conv, f_conv = gres <= g_tol, false, false
-    stopped = !isfinite(f) || !isfinite(gres)
-    k, iteration, counter_f, ls_success = 0, 0, 0, true             # k: Optim's pseudo_iteration
-    while !(g_conv || x_conv || counter_f > 1) && !stopped && iteration < max_iter
-        iteration += 1
+    gmax = maximum(abs, g)                                  # the largest component of the gradient
+    converged, x_same, f_same = gmax <= g_tol, false, 0     # f_same: the steps in a row that left f unchanged
+    finite, ls_success = isfinite(f) && isfinite(gmax), true
+    k, iterations = 0, 0    # k: the pairs stored since the history last started, plus one (Optim's pseudo-iteration)
+    while !(converged || x_same || f_same > 1) && finite && iterations < max_iter
+        iterations += 1
         k += 1
-        twoloop!(s, g, ρ, S, Y, m, k, α)
-        dϕ0 = real(dot(g, s))
-        if dϕ0 >= 0                                                 # not a descent direction: restart
+        twoloop!(d, g, ρ, S, Y, m, k, α)
+        slope = dot(g, d)
+        if slope >= 0                                       # d does not go downhill: start again along -g
             k = 1
-            s .= .-g
-            dϕ0 = real(dot(g, s))
+            @. d = -g
+            slope = dot(g, d)
         end
-        L.x, L.a = x, NaN
-        a, ok = line_search(ls, L, f, dϕ0)
-        if !ok                                                      # failed: restart along -∇E, once
+        a, ls_success = line_search!(ls, line, x, f, slope)
+        if !ls_success                                      # the line search failed: start again along -g, once
             k = 1
-            s .= .-g
-            dϕ0 = real(dot(g, s))
-            L.a = NaN
-            a, ok = line_search(ls, L, f, dϕ0)
+            @. d = -g
+            a, ls_success = line_search!(ls, line, x, f, dot(g, d))
         end
-        ok || (ls_success = false; break)
-        if a != L.a                     # the accepted step is not the last evaluation with the gradient: its point
-            xa = muladd.(a, s, x)
-            if !(xa == L.xn && !isnan(L.a))
-                L.xn .= xa
-                L.fn = Float64(fg!(0.0, L.gn, L.xn))
-                L.nf += 1
-            end
-        end
-        # the step and the change of the gradient into the history slot of this iteration (unused after a reset), and
-        # in the same pass the largest step and gradient component (NaN or Inf if any is: then stop, as Optim)
-        xn, gn, fn = L.xn, L.gn, L.fn
+        ls_success || break
+        line.a == a || evaluate!(line, a, true)             # the new point x + a d, with its value and gradient
+        # the new pair of the history, in the slot of this iteration, and the largest step and gradient component
         i = mod1(k, m)
-        Δx, gres = step_history!(S[i], Y[i], xn, x, gn, g)
-        if !(isfinite(fn) && isfinite(gres) && isfinite(Δx))
-            @warn "Terminated early: trial iterate had non-finite values."   # as Optim
+        Δx, gmax = step_history!(S[i], Y[i], line.xn, x, line.gn, g)
+        finite = isfinite(line.fn) && isfinite(gmax) && isfinite(Δx)
+        if !finite
+            @warn "minimize_lbfgs stopped: the function or its gradient is not finite at the new point"
             ls_success = false
             break
         end
-        r = 1 / real(dot(S[i], Y[i]))
-        isinf(r) ? (k = 0) : (ρ[i] = r)
-        fp = f
-        x, L.xn = xn, x                                             # swap the buffers: the old x is free now
-        g, L.gn = gn, g
-        f = fn
-        x_conv = Δx <= 0
-        f_conv = abs(f - fp) <= 0
-        g_conv = gres <= g_tol
-        counter_f = f_conv ? counter_f + 1 : 0
+        r = 1 / dot(S[i], Y[i])
+        isinf(r) ? (k = 0) : (ρ[i] = r)                     # sᵀy = 0: the history starts again
+        f_same = line.fn == f ? f_same + 1 : 0
+        x, line.xn = line.xn, x                             # the new point becomes x (the buffers are swapped)
+        g, line.gn = line.gn, g
+        f = line.fn
+        x_same = Δx == 0
+        converged = gmax <= g_tol
     end
-    return LBFGSResult(x, f, iteration, L.nf, x_conv, f_conv, g_conv, gres, ls_success)
+    return LBFGSResult(x, f, iterations, line.calls, x_same, f_same > 0, converged, gmax, ls_success)
 end
 
-# HagerZhang along L from the step 1 (Optim's InitialStatic); false if it fails or returns a step that is not positive
-function line_search(ls, L::LBFGSLine, ϕ0, dϕ0)
+# fg! along the line x + a d of one iteration, for the line search. It keeps its last evaluation: the point
+# xn = x + a d, computed as LineSearches computes it, the value fn and, when it was computed, the gradient gn, with its
+# step a (NaN when the last evaluation had no gradient). The step that the line search accepts is usually the last one
+# it tried, which then need not be evaluated again
+mutable struct LBFGSLine{F}
+    fg!::F
+    x::Vector{Float64}
+    d::Vector{Float64}
+    xn::Vector{Float64}
+    gn::Vector{Float64}
+    a::Float64
+    fn::Float64
+    calls::Int              # the evaluations of fg!, the one at x0 included
+end
+
+function evaluate!(line::LBFGSLine, a, gradient::Bool)
+    line.xn .= muladd.(a, line.d, line.x)
+    line.fn = Float64(line.fg!(0.0, gradient ? line.gn : nothing, line.xn))
+    line.a = gradient ? a : NaN
+    line.calls += 1
+    return line.fn
+end
+
+# Hager and Zhang's line search along d from x, where the value is f and the derivative along d is slope, from the
+# step 1, as in Optim's LBFGS; returns the step and whether the search succeeded (no error, and a positive step)
+function line_search!(ls, line::LBFGSLine, x, f, slope)
+    line.x, line.a = x, NaN
+    value(a) = evaluate!(line, a, false)
+    derivative(a) = (evaluate!(line, a, true); dot(line.gn, line.d))
+    value_derivative(a) = (evaluate!(line, a, true); (line.fn, dot(line.gn, line.d)))
     a = try
-        first(ls(L, a -> line_slope(L, a), a -> line_value_slope(L, a), 1.0, ϕ0, dϕ0))
+        first(ls(value, derivative, value_derivative, 1.0, f, slope))
     catch err
         err isa LineSearches.LineSearchException || rethrow()
         return 0.0, false
@@ -276,47 +291,48 @@ function line_search(ls, L::LBFGSLine, ϕ0, dϕ0)
     return a, a > 0
 end
 
-# Sᵢ = xn - x, Yᵢ = gn - g, and max |Sᵢ|, max |gn| (NaN if any element is), in one pass
+# the new pair of the history, the step Si = xn - x and the change of the gradient Yi = gn - g, and in the same pass
+# the largest component of the step and of the new gradient (NaN if any component is NaN)
 function step_history!(Si, Yi, xn, x, gn, g)
-    Δx, gres = 0.0, 0.0
+    Δx, gmax = 0.0, 0.0
     @inbounds @simd ivdep for j in eachindex(Si, Yi, xn, x, gn, g)
         Si[j] = xn[j] - x[j]
         Yi[j] = gn[j] - g[j]
         Δx = max(Δx, abs(Si[j]))
-        gres = max(gres, abs(gn[j]))
+        gmax = max(gmax, abs(gn[j]))
     end
-    return Δx, gres
+    return Δx, gmax
 end
 
-# the LBFGS direction s = -H g from the history: Optim's twoloop! with scaleinvH0 = true and no preconditioner, the
-# same arithmetic in s itself (no second buffer)
-function twoloop!(s, g, ρ, S, Y, m, k, α)
-    lower, upper = k - m, k - 1
-    copyto!(s, g)
-    for index in upper:-1:lower
-        index < 1 && continue
-        i = mod1(index, m)
-        α[i] = ρ[i] * real(dot(S[i], s))
-        s .-= α[i] .* Y[i]
+# The LBFGS direction d = -H g, by the two-loop recursion over the pairs (S, Y) stored since the history last started,
+# with the initial inverse Hessian sᵀy/yᵀy I of the newest pair (Nocedal & Wright, Eq. 7.20); the pairs are in the slots
+# mod1(j, m) for j in max(1, k - m):k-1. The same arithmetic as Optim's twoloop!
+function twoloop!(d, g, ρ, S, Y, m, k, α)
+    copyto!(d, g)
+    pairs = max(1, k - m):k-1
+    for j in reverse(pairs)
+        i = mod1(j, m)
+        α[i] = ρ[i] * dot(S[i], d)
+        d .-= α[i] .* Y[i]
     end
     if k > 1
-        i = mod1(upper, m)
-        γ = real(dot(S[i], Y[i])) / sum(abs2, Y[i])
-        s .*= γ
+        i = mod1(k - 1, m)
+        d .*= dot(S[i], Y[i]) / sum(abs2, Y[i])
     end
-    for index in lower:upper
-        index < 1 && continue
-        i = mod1(index, m)
-        β = ρ[i] * real(dot(Y[i], s))
-        s .+= S[i] .* (α[i] - β)
+    for j in pairs
+        i = mod1(j, m)
+        β = ρ[i] * dot(Y[i], d)
+        d .+= S[i] .* (α[i] - β)
     end
-    rmul!(s, -1.0)
-    return s
+    d .*= -1
+    return d
 end
 
 ### DIIS
 
-# damped fixed-point iteration u ← u + P (u_next - u), u_next = -(K L²/2) dVdu: simple mixing first, DIIS after
+# The damped fixed-point iteration u ← u + P (u_next - u), with u_next = -(K L²/2) dVdu, whose fixed point is the
+# minimum, and P the damping of the harmonic model (damping!): simple mixing first, to bring a poor starting point close
+# to the solution, then DIIS (Pulay) mixing
 Base.@nospecializeinfer function _relax_diis!(u, @nospecialize(potential!), K, C, moire, mult; rtol = 1e-6,
                                               atol = 1e-14, max_iter = 300, max_iter_relax = 10, rtol_relax = 1e-2,
                                               atol_relax = 1e-14, β_simplemix = 1.0, restart = 20, maxdim = 20,
@@ -329,7 +345,7 @@ Base.@nospecializeinfer function _relax_diis!(u, @nospecialize(potential!), K, C
     for iter in 1:(max_iter_relax + max_iter)
         iters = iter
         E_V = energy_value(potential!(dVdu, u))
-        @. u_next = -K * L^2 / 2 * dVdu                     # fixed point u = u_next ⟺ ∂E/∂u = 0
+        @. u_next = -K * L^2 / 2 * dVdu                     # u = u_next ⟺ ∂E/∂u = 0
         max_atol, max_rtol = get_error(u, u_next)
         isfinite(max_atol) || error("DIIS diverged at iteration $iter ($label)")
         show_trace && @printf("    iteration %4d   atol = %.4e   rtol = %.4e\n", iter, max_atol, max_rtol)
@@ -337,12 +353,10 @@ Base.@nospecializeinfer function _relax_diis!(u, @nospecialize(potential!), K, C
         converged && break
         diis = diis || iter > max_iter_relax || max_atol <= atol_relax || max_rtol <= rtol_relax
         if diis
-            # DIIS (Pulay) mixing of the damped update
             k += 1
             damped_step!(u_next, u, u_next, P, 1)
             mix!(mod1(k, restart), vec(u), vec(u_next), mixer; β = β_simplemix)
         else
-            # simple mixing of the damped update (brings a poor starting point close enough for DIIS)
             damped_step!(u, u, u_next, P, β_simplemix)
         end
     end
@@ -355,8 +369,10 @@ end
 """
     check_gradient(fg!, x; h = 1e-6, n = 5) -> largest relative error
 
-Compares the gradient of `fg!(F, G, x)` (Optim's only_fg! convention) with central differences along `n` random unit
-directions. Errors ≲ 1e-6 indicate a correct gradient; use a point `x` away from the minimum (reference).
+Compares the gradient of `fg!(F, G, x)` (Optim's `only_fg!` convention: returns the value, and fills `G` unless
+`G === nothing`) with central differences along `n` random unit directions, and returns the largest relative error.
+Errors of about 1e-6 or less indicate a correct gradient. Use a point `x` away from the minimum, where the gradient
+is not close to zero.
 """
 function check_gradient(fg!, x; h = 1e-6, n = 5)
     G = similar(x)
