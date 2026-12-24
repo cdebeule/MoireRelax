@@ -17,11 +17,11 @@ jobs:
     name: Run the examples
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: julia-actions/setup-julia@v2
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
         with:
           version: '1'
-      - uses: julia-actions/cache@v2
+      - uses: julia-actions/cache@v3
       - name: Instantiate the environment of the examples
         run: julia --project=examples -e 'using Pkg; Pkg.instantiate()'
       - name: bilayer.jl
@@ -40,7 +40,7 @@ jobs:
         run: julia -t auto --project=examples examples/heterobilayer.jl
       - name: readme.jl
         run: julia -t auto --project=examples examples/readme.jl
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: output
           path: output/
