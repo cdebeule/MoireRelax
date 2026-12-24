@@ -110,7 +110,10 @@ the grid of the moiré cell, and `grid_to_points` brings it, or anything compute
   vectors and the disregistry $\phi$ are real 2-vectors (`SVector{2}`)
 - fields: the $n_f$ displacement fields $u_f$ ($f = 1, \dots, n_f$) that the solver relaxes: the layer displacements of
   a stack, or the combinations of them that the stacking energy depends on, e.g. $u = u_1 - u_2$ (bilayer) or
-  $u_1 - u_3$ and $u_1 - 2u_2 + u_3$ (trilayer of identical layers). The elastic energy must be diagonal in the fields:
+  $u_1 - u_3$ and $u_1 - 2u_2 + u_3$ (trilayer of identical layers). The fields are Eulerian: $r$ is the position after
+  the relaxation, because the stacking energy compares the layers at the same position. As functions of the position
+  before the relaxation (Lagrangian fields), the layer displacements differ at second order, and $u_1 - u_2$ of two
+  identical layers only at third order. The elastic energy must be diagonal in the fields:
   $E_\mathrm{el} = \sum |u|^2/(K L^2)$ with one compliance $K$ per column (a layer: $1/(\lambda + 2\mu)$ and $1/\mu$;
   $u_1 - u_2$: the sum of the two layers' compliances)
 - compliances `K`: one row for all modes ($1 \times 2n_f$), or one row per mode ($n \times 2n_f$, e.g. for an
